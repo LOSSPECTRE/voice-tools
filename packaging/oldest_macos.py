@@ -11,5 +11,5 @@ for folder, _, files in os.walk(app):
         for v in re.findall(r"minos (\d+(?:\.\d+)*)", out):
             worst.setdefault(tuple(int(n) for n in v.split(".")[:2]), []).append(name)
 print("needs macOS:", {".".join(map(str, v)): len(n) for v, n in sorted(worst.items())})
-late = [n for v, names in worst.items() if v > promised + (0,) * (2 - len(promised)) for n in names]
-sys.exit(f"too new for macOS {sys.argv[2]}: {late[:20]}" if late else 0)
+late = [".".join(map(str, v)) + " " + n for v, names in sorted(worst.items(), reverse=True) if v > promised + (0,) * (2 - len(promised)) for n in names]
+sys.exit(f"too new for macOS {sys.argv[2]}: {late[:40]}" if late else 0)
