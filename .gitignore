@@ -1,0 +1,20 @@
+# Downloaded or created on each computer
+venv/
+models/
+voices/
+__pycache__/
+
+# Personal: settings, logs and recordings
+config.json
+*.log
+*.log.*
+*.wav
+!assets/sounds/*.wav
+.dictate.lock
+
+# Leftovers and editor files
+*.before-redesign
+/Reversed Ornate Sword with Red Energy.png
+.vscode/
+.github/modernize/
+.claude/settings.local.json

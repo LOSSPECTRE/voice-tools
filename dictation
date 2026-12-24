@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Control dictation:  dictation start | stop | restart | status | log | panel
+DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"  # this folder, wherever it is
+PY="$DIR/venv/bin/python"
+SCRIPT="$DIR/dictate.py"
+# Match only the dictation program itself, not an editor or shell that mentions the file.
+PATTERN="^$PY $SCRIPT\$"
+
+start() { setsid -f "$PY" "$SCRIPT" >/dev/null 2>&1; }
+running() { pgrep -f "$PATTERN" >/dev/null; }
+stop() {
+    pkill -f "$PATTERN" || return 1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do running || return 0; sleep 0.2; done
+}
+
+case "${1:-status}" in
+    start)
+        if running; then echo "Dictation is already running."; else start; echo "Dictation started."; fi ;;
+    stop)
+        if stop; then echo "Dictation stopped."; else echo "Dictation was not running."; fi ;;
+    restart)
+        stop; start; echo "Dictation restarted." ;;
+    status)
+        if running; then echo "Dictation is running."; else echo "Dictation is not running."; fi ;;
+    log)
+        tail -n 30 "$DIR/dictate.log" ;;
+    panel)
+        setsid -f "$PY" "$DIR/panel.py" >/dev/null 2>&1 ;;
+    *)
+        echo "usage: dictation start|stop|restart|status|log|panel"; exit 1 ;;
+esac

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Read text aloud with Piper (offline).
+#   say "Hello there"
+#   echo "Hello there" | say
+#   PIPER_VOICE=en_GB-alan-medium say "Hello"    (other voice; download it first, see README)
+DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"  # this folder, wherever it is
+VOICE="${PIPER_VOICE:-en_US-lessac-medium}"
+
+if [ $# -gt 0 ]; then TEXT="$*"; else TEXT="$(cat)"; fi
+[ -z "$TEXT" ] && { echo 'usage: say "text to speak"'; exit 1; }
+
+exec "$DIR/venv/bin/python" -m piper_tts --data-dir "$DIR/voices" -m "$VOICE" -- "$TEXT" 2>/dev/null

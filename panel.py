@@ -1,0 +1,813 @@
+#!/usr/bin/env python3
+"""Control panel for the voice tools: start and stop dictation and change its settings.
+
+    dictation panel
+
+It edits config.json and restarts dictation to apply the changes. Settings that are not shown
+here stay in config.json as they are.
+"""
+import copy
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+import dictate as d
+from dictate import E, GLib, Gdk, Gtk, Pango, cairo
+from gi.repository import Gio
+
+HERE = d.HERE
+CONFIG = os.path.join(HERE, "config.json")
+LOG = os.path.join(HERE, "dictate.log")
+AUTOSTART = os.path.expanduser("~/.config/autostart/voice-dictation.desktop")
+RIGHT_SIDE = {"right": 143, "top": 452}
+
+KEYS = ["rightctrl", "leftctrl", "rightalt", "ctrl+alt", "f8", "f9", "f10", "pause", "insert"]
+AI_KEYS = ["leftctrl+rightctrl", "rightalt", "f8", "f9", "f10", "pause", "insert", ""]
+
+CSS = """
+#panel, #panel .body { background-color: #131118; color: #E9E4F5; }
+#panel headerbar { background: #0E0C12; border-bottom: 1px solid #3A3448; box-shadow: none; min-height: 40px; }
+#panel headerbar .title { color: #CFC6E6; }
+#panel .side { background-color: #0E0C12; border-right: 1px solid #2C2738; }
+#panel .side row { padding: 11px 18px; color: #B3AEC0; border-left: 3px solid transparent; background: none; }
+#panel .side row:hover { background-color: rgba(255, 255, 255, 0.05); }
+#panel .side row:selected { background-color: rgba(139, 80, 255, 0.16); border-left-color: #A78BFA; color: #FFFFFF; }
+#panel .side row label { font-size: 11.5pt; }
+#panel .name { font-family: "Pirata One", "Ubuntu Sans"; font-size: 27pt; font-weight: 400; color: #F0E9FF; }
+#panel .heading { font-family: "Pirata One", "Ubuntu Sans"; font-size: 20pt; font-weight: 400; color: #F0E9FF; }
+#panel .group { background-color: #1A1721; border: 1px solid #332D42; border-radius: 4px; }
+#panel .row { padding: 12px 16px; border-top: 1px solid #28232F; }
+#panel .row.first { border-top: none; }
+#panel .what { font-size: 11.5pt; color: #F2F0F7; }
+#panel .why { font-size: 9.5pt; color: #A39CB5; }
+#panel .state { font-size: 13pt; font-weight: 600; }
+#panel button { background: #262131; border: 1px solid #4A4260; border-radius: 4px; color: #EDE8F8;
+  box-shadow: none; text-shadow: none; padding: 6px 14px; }
+#panel button:hover { background: #352C49; border-color: #A78BFA; }
+#panel button:disabled { color: #6E677E; border-color: #2F2A3B; background: #1C1925; }
+#panel button.main { background: #6A3FD1; border-color: #A78BFA; color: #FFFFFF; font-weight: 600; }
+#panel button.main:hover { background: #7D52E6; }
+#panel headerbar button { border-color: transparent; background: none; padding: 4px 8px; }
+#panel switch { background: #2A2536; border: 1px solid #4A4260; border-radius: 99px; }
+#panel switch:checked { background: #7A4BE8; border-color: #A78BFA; }
+#panel switch slider { background: #EDE8F8; border: none; border-radius: 99px; box-shadow: none; }
+#panel scale trough { background: #2A2536; border: none; border-radius: 3px; min-height: 5px; }
+#panel scale highlight { background: #8B5CF6; border: none; border-radius: 3px; }
+#panel scale slider { background: #EDE8F8; border: none; box-shadow: none; }
+#panel scale value { color: #CFC6E6; }
+#panel textview, #panel textview text { background-color: #0E0C12; color: #DAD4E8; }
+#panel textview { border: 1px solid #332D42; }
+#panel .bar { background-color: #1F1830; border-top: 1px solid #5A4594; padding: 10px 18px; }
+#panel .bar.problem { background-color: #33240F; border-top-color: #FBBF5C; }
+#panel *:focus { outline-color: rgba(167, 139, 250, 0.8); }
+"""
+
+
+# --------------------------------------------------------------------------- settings file
+
+def read_config(path=None):
+    """What is written in config.json, without the defaults. Raises ValueError if it is broken."""
+    try:
+        with open(path or CONFIG) as f:
+            found = json.load(f)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(found, dict):
+        raise ValueError("config.json does not hold a list of settings")
+    return found
+
+
+def write_config(changes, path=None):
+    """Put the changed settings in config.json and leave everything else in it alone."""
+    path = path or CONFIG
+    try:
+        found = read_config(path)
+    except ValueError:  # broken by hand: keep a copy, then start again
+        shutil.copy2(path, path + ".broken")
+        found = {}
+    found.update(changes)
+    new = path + ".new"
+    with open(new, "w") as f:
+        json.dump(found, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(new, path)  # all at once: never half a file
+
+
+def check_keys(cfg):
+    """A problem with the chosen keys, in words, or None."""
+    for key, name in (("hotkey", "dictation"), ("prompt_hotkey", "the AI")):
+        if cfg[key]:
+            try:
+                d.parse_hotkey(cfg[key])
+            except ValueError:
+                return f"The key for {name} is not one Linux knows."
+    if cfg["prompt_hotkey"] and set(d.parse_hotkey(cfg["hotkey"])) == set(d.parse_hotkey(cfg["prompt_hotkey"])):
+        return "Dictation and the AI need different keys."
+    return None
+
+
+def key_name(code):
+    name = E.KEY.get(code)
+    if isinstance(name, (list, tuple)):
+        name = name[0]
+    return name[4:].lower() if name and name.startswith("KEY_") else None
+
+
+def usable(names):
+    """Keys used for typing would write letters all day, so they need Ctrl, Alt, ... beside them."""
+    codes = [getattr(E, "KEY_" + n.upper()) for n in names]
+    special = d.MODIFIERS | {getattr(E, f"KEY_F{i}") for i in range(1, 25)} | {
+        E.KEY_PAUSE, E.KEY_INSERT, E.KEY_SCROLLLOCK, E.KEY_MENU, E.KEY_COMPOSE, E.KEY_SYSRQ}
+    return any(c in special for c in codes) and codes != [E.KEY_LEFTSHIFT] and codes != [E.KEY_RIGHTSHIFT]
+
+
+# --------------------------------------------------------------------------- the running program
+
+def started_at():
+    """When the running dictation program started (seconds since 1970), or None if it is off."""
+    pattern = f"^{HERE}/venv/bin/python {HERE}/dictate.py$"
+    found = subprocess.run(["pgrep", "-n", "-f", pattern], capture_output=True, text=True).stdout.split()
+    try:
+        return os.stat(f"/proc/{found[0]}").st_ctime if found else None
+    except OSError:  # it stopped just now
+        return None
+
+
+def is_running():
+    return started_at() is not None
+
+
+def is_ready():
+    """Has the program that runs now loaded its speech model? Older lines in the log don't count."""
+    start = started_at()
+    for line in reversed(log_lines(200)) if start else ():
+        if " ready in " in line:
+            try:
+                return time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S")) >= int(start)
+            except ValueError:
+                return False
+    return False
+
+
+def log_lines(count):
+    try:
+        with open(LOG, errors="replace") as f:
+            return f.read().splitlines()[-count:]
+    except OSError:
+        return []
+
+
+def control(action):
+    """dictation start | stop | restart, on its own, so it lives on when this window closes."""
+    command = [os.path.join(HERE, "dictation"), action]
+    if shutil.which("systemd-run"):
+        command = ["systemd-run", "--user", "--scope", "--quiet"] + command
+    return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def ollama_models(url):
+    """Names of the installed AI models, or None if Ollama does not answer."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=3) as r:
+            return sorted(m["name"] for m in json.load(r)["models"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def starts_at_login():
+    try:
+        with open(AUTOSTART) as f:
+            return "X-GNOME-Autostart-enabled=false" not in f.read()
+    except OSError:
+        return False
+
+
+def set_start_at_login(on):
+    try:
+        with open(AUTOSTART) as f:
+            lines = [x for x in f.read().splitlines() if not x.startswith("X-GNOME-Autostart-enabled=")]
+    except OSError:
+        lines = ["[Desktop Entry]", "Type=Application", "Name=Voice Dictation",
+                 f'Exec="{HERE}/venv/bin/python" "{HERE}/dictate.py"', "Icon=audio-input-microphone",
+                 "Terminal=false", "X-GNOME-Autostart-Delay=3"]
+    lines.append("X-GNOME-Autostart-enabled=" + ("true" if on else "false"))
+    os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+    with open(AUTOSTART, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+class PretendVoice:
+    """Stands in for the microphone in the preview."""
+    @property
+    def level(self):
+        t = time.time()
+        return max(0.0, 0.45 + 0.4 * math.sin(t * 5) * math.sin(t * 1.7))
+
+
+# --------------------------------------------------------------------------- window
+
+class Panel(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Voice Tools")
+        self.set_name("panel")
+        self.set_default_size(900, 680)
+        self.set_icon_from_file(os.path.join(HERE, "assets", "icon.png"))
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+        bar = Gtk.HeaderBar(title="Voice Tools")
+        bar.set_show_close_button(True)
+        self.set_titlebar(bar)
+
+        self.saved = d.load_config()
+        self.cfg = copy.deepcopy(self.saved)
+        self.refreshers = []  # put the settings back on screen after Undo
+        self.filling = False
+        self.working = False
+        self.capture = None   # the "press a key" that is waiting
+        self.popup = self.card = self.effects = None
+
+        self.pages = Gtk.Stack()
+        self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.pages.set_transition_duration(160)
+        side = Gtk.ListBox()
+        side.get_style_context().add_class("side")
+        side.set_size_request(190, -1)
+        for name, build in (("Overview", self._overview), ("Look and sound", self._look),
+                            ("Dictation", self._dictation), ("Ask the AI", self._ai), ("Keys", self._keys),
+                            ("Activity", self._activity)):
+            row = Gtk.ListBoxRow()
+            row.add(Gtk.Label(label=name, xalign=0))
+            row.page = name
+            side.add(row)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            page.get_style_context().add_class("body")
+            for edge in ("start", "end", "top", "bottom"):
+                getattr(page, "set_margin_" + edge)(24)
+            build(page)
+            scroll.add(page)
+            self.pages.add_named(scroll, name)
+        side.connect("row-selected", lambda _l, row: row and self._go(row.page))
+        self.side = side
+
+        self.message = Gtk.Label(xalign=0)
+        self.message.set_line_wrap(True)
+        self.undo_btn = self._button("Undo", self._undo)
+        self.save_btn = self._button("Save and apply", self._save, main=True)
+        inside = Gtk.Box(spacing=10)
+        inside.get_style_context().add_class("bar")
+        inside.pack_start(self.message, True, True, 0)
+        inside.pack_end(self.save_btn, False, False, 0)
+        inside.pack_end(self.undo_btn, False, False, 0)
+        self.bar_box = inside
+        self.bar = Gtk.Revealer()
+        self.bar.add(inside)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.get_style_context().add_class("body")
+        right.pack_start(self.pages, True, True, 0)
+        right.pack_end(self.bar, False, False, 0)
+        both = Gtk.Box()
+        both.pack_start(side, False, False, 0)
+        both.pack_start(right, True, True, 0)
+        self.add(both)
+        side.select_row(side.get_row_at_index(0))
+        self.connect("key-press-event", self._on_key)
+        self.connect("key-release-event", self._on_key)
+        self.connect("destroy", self._on_destroy)
+        self._refresh()
+        self.poll = GLib.timeout_add(1500, self._refresh)
+        threading.Thread(target=self._find_models, daemon=True).start()
+
+    def _go(self, page):
+        self.pages.set_visible_child_name(page)
+        if hasattr(self, "poll"):
+            self._refresh()
+
+    def _on_destroy(self, *_):
+        GLib.source_remove(self.poll)
+        if self.effects:
+            self.effects.stop()
+        for w in (self.popup, self.card):
+            if w:
+                w.destroy()
+        self.popup = self.card = None  # a preview that is still going stops here
+
+    # ----- building blocks
+
+    @staticmethod
+    def _label(text, kind, wrap=True):
+        label = Gtk.Label(label=text, xalign=0)
+        label.set_line_wrap(wrap)
+        label.get_style_context().add_class(kind)
+        return label
+
+    @staticmethod
+    def _button(text, action, main=False):
+        b = Gtk.Button(label=text)
+        b.set_valign(Gtk.Align.CENTER)
+        if main:
+            b.get_style_context().add_class("main")
+        b.connect("clicked", lambda *_: action())
+        return b
+
+    def _group(self, page, title=None):
+        if title:
+            page.pack_start(self._label(title, "heading"), False, False, 0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.get_style_context().add_class("group")
+        page.pack_start(box, False, False, 0)
+        return box
+
+    def _row(self, group, what, why, *widgets, below=None):
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        row.get_style_context().add_class("row")
+        if not group.get_children():
+            row.get_style_context().add_class("first")
+        line = Gtk.Box(spacing=10)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        words.set_valign(Gtk.Align.CENTER)
+        name = self._label(what, "what")
+        words.pack_start(name, False, False, 0)
+        if why:
+            words.pack_start(self._label(why, "why"), False, False, 0)
+        line.pack_start(words, True, True, 0)
+        for w in widgets:
+            w.set_valign(Gtk.Align.CENTER)
+            line.pack_start(w, False, False, 0)
+            if w.get_accessible():
+                w.get_accessible().set_name(what)
+        row.pack_start(line, False, False, 0)
+        if below:
+            row.pack_start(below, False, False, 0)
+        group.pack_start(row, False, False, 0)
+        return row
+
+    def _set(self, key, value):
+        if not self.filling:
+            self.cfg[key] = value
+            self._changed()
+
+    def _fill(self, refresher):
+        """Run now and after Undo: shows a setting without counting it as a change."""
+        def run():
+            self.filling = True
+            try:
+                refresher()
+            finally:
+                self.filling = False
+        self.refreshers.append(run)
+        run()
+
+    def _switch(self, key):
+        w = Gtk.Switch()
+        w.connect("notify::active", lambda *_: self._set(key, w.get_active()))
+        self._fill(lambda: w.set_active(bool(self.cfg[key])))
+        return w
+
+    def _choice(self, key, options, name=None):
+        """options: [(value, words)]. A value of the user's own is kept and shown too."""
+        w = Gtk.ComboBoxText()
+        w.values = []
+
+        def show():
+            w.remove_all()
+            w.values = [v for v, _ in options]
+            for _, words in options:
+                w.append_text(words)
+            if self.cfg[key] not in w.values:
+                w.values.append(copy.deepcopy(self.cfg[key]))
+                w.append_text(name(self.cfg[key]) if name else str(self.cfg[key]))
+            w.set_active(w.values.index(self.cfg[key]))
+        w.show_setting = show
+        w.connect("changed", lambda *_: w.get_active() >= 0 and self._set(key, w.values[w.get_active()]))
+        self._fill(show)
+        return w
+
+    def _slider(self, key, low, high, step, words):
+        w = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
+        w.set_size_request(230, -1)
+        w.set_value_pos(Gtk.PositionType.RIGHT)
+        w.connect("format-value", lambda _s, v: words(v))
+        digits = 0 if step >= 1 else 2
+        w.connect("value-changed", lambda *_: self._set(
+            key, int(round(w.get_value())) if not digits else round(w.get_value(), digits)))
+        w.connect("scroll-event", lambda *_: Gtk.propagate_event(w.get_parent(), Gtk.get_current_event()) or True)
+        self._fill(lambda: w.set_value(float(self.cfg[key] or 0)))
+        return w
+
+    def _writing(self, key):
+        """A text box for longer texts, with a button that brings the built-in text back."""
+        view = Gtk.TextView()
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.set_accepts_tab(False)
+        for edge in ("left", "right", "top", "bottom"):
+            getattr(view, f"set_{edge}_margin")(8)
+        view.set_size_request(-1, 110)
+        buf = view.get_buffer()
+        buf.connect("changed", lambda *_: self._set(key, buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)))
+        self._fill(lambda: buf.set_text(self.cfg[key]))
+        return view, self._button("Built-in text", lambda: buf.set_text(d.DEFAULTS[key]))
+
+    # ----- pages
+
+    def _overview(self, page):
+        self.art = None
+        try:
+            self.art = d.SwordPopup._load("red", 0.7)
+        except Exception as err:
+            d.log.warning("no sword in the panel: %s", err)
+        if self.art:
+            banner = Gtk.DrawingArea()
+            banner.set_size_request(-1, 150)
+            banner.connect("draw", self._draw_banner)
+            page.pack_start(banner, False, False, 0)
+        name = self._label("Voice Tools", "name")
+        name.set_halign(Gtk.Align.CENTER)
+        page.pack_start(name, False, False, 0)
+
+        g = self._group(page)
+        self.state = self._label("", "state")
+        self.state_why = self._label("", "why")
+        self.start_btn = self._button("Start", lambda: self._control("start"), main=True)
+        self.stop_btn = self._button("Stop", lambda: self._control("stop"))
+        self.restart_btn = self._button("Restart", lambda: self._control("restart"))
+        row = self._row(g, "", "", self.start_btn, self.restart_btn, self.stop_btn)
+        words = row.get_children()[0].get_children()[0]
+        for child in words.get_children():
+            words.remove(child)
+        words.pack_start(self.state, False, False, 0)
+        words.pack_start(self.state_why, False, False, 0)
+
+        self.ai_state = self._label("Looking for Ollama\u2026", "why")
+        self._row(g, "AI model", None, self.ai_state)
+        login = Gtk.Switch()
+        login.set_active(starts_at_login())
+        login.connect("notify::active", lambda *_: self._login(login))
+        self._row(g, "Start when I log in", "Dictation is then always ready. Applies at once.", login)
+        g = self._group(page)
+        self._row(g, "Try it out", "Shows the current settings, also before you save them. Nothing is recorded.",
+                  self._button("Listening box", self._preview_listening),
+                  self._button("Answer box", self._preview_answer))
+
+    def _look(self, page):
+        g = self._group(page, "Look")
+        self._row(g, "Listening box", "The plain one uses less processor power.",
+                  self._choice("listening_style", [("sword", "Sword"), ("pill", "Plain")]))
+        self._row(g, "Wave across the screen", "A see-through ring of light when the halves meet.",
+                  self._switch("screen_wave"))
+        self._row(g, "Answer box opens", None,
+                  self._choice("answer_box_position", [("center", "In the middle"), (RIGHT_SIDE, "On the right")],
+                               lambda v: "My own place"))
+        g = self._group(page, "Sound")
+        self._row(g, "Loudness", "All the way to the left turns the sounds off.",
+                  self._slider("sound_volume", 0, 1, 0.05, lambda v: f"{v * 100:.0f}%" if v else "Off"))
+        self._row(g, "Listen", None,
+                  self._button("Sword joins", lambda: self._sound("sword-join")),
+                  self._button("Sword parts", lambda: self._sound("sword-part")),
+                  self._button("Answer", lambda: self._sound("box-join")))
+        g = self._group(page)
+        self._row(g, "See it all together", None, self._button("Listening box", self._preview_listening),
+                  self._button("Answer box", self._preview_answer))
+
+    def _dictation(self, page):
+        g = self._group(page, "Speech recognition")
+        engine = self._choice("engine", [("parakeet", "Parakeet (English)"), ("whisper", "Whisper (other languages)")])
+        self._row(g, "Engine", "Parakeet is the most accurate and uses about 1 GB of memory; Whisper about 300 MB.", engine)
+        rows = [self._row(g, "Whisper size", "Bigger is more accurate but slower. A new size is downloaded once.",
+                          self._choice("model", [("tiny", "Tiny (fastest)"), ("base", "Base"), ("small", "Small (slow)")])),
+                self._row(g, "Whisper language", None, self._choice("language", [
+                    ("en", "English"), (None, "Detect each time"), ("hi", "Hindi"), ("ur", "Urdu"), ("ar", "Arabic"),
+                    ("es", "Spanish"), ("fr", "French"), ("de", "German")]))]
+        show = lambda *_: [r.set_sensitive(self.cfg["engine"] == "whisper") for r in rows]
+        engine.connect("changed", show)
+        self.refreshers.append(show)
+        show()
+        g = self._group(page, "Typing")
+        self._row(g, "Space after each dictation", "So the next one does not run into it.", self._switch("trailing_space"))
+        self._row(g, "Leave out the last full stop", "Question and exclamation marks stay.", self._switch("remove_final_period"))
+        self._row(g, "Pause between letters", "Raise it if an app drops letters.",
+                  self._slider("key_delay_ms", 0, 20, 1, lambda v: f"{v:.0f} ms"))
+        g = self._group(page, "Finding mistakes")
+        self._row(g, "Keep my last recording", "Saves only the latest one, as last-recording.wav in the program's folder.",
+                  self._switch("save_last_recording"))
+
+    def _ai(self, page):
+        g = self._group(page, "Ask the AI")
+        self._row(g, "What it does", None, self._choice("prompt_action", [
+            ("answer", "Answers in the box"), ("type", "Types a tidy prompt")]))
+        self.model_box = Gtk.ComboBoxText()
+        self.models = [self.cfg["prompt_model"]]
+        self.model_box.connect("changed", lambda *_: self.model_box.get_active() >= 0 and self._set(
+            "prompt_model", self.models[self.model_box.get_active()]))
+        self._fill(self._show_models)
+        self._row(g, "Model", "Smaller is faster, bigger is smarter. Add more with \u201collama pull\u201d.", self.model_box)
+        self._row(g, "Stays in memory for", "Answers start sooner, but it can take 4 GB of memory meanwhile.",
+                  self._choice("prompt_keep_alive", [("0", "Not at all"), ("1m", "1 minute"), ("5m", "5 minutes"),
+                                                     ("30m", "30 minutes"), ("-1", "Always")]))
+        self._row(g, "Pictures from the internet",
+                  "\u201cShow me a picture of\u2026\u201d looks on Wikipedia and Openverse. Only what you want to see is sent to them; "
+                  "everything else stays on this laptop.", self._switch("web_pictures"))
+        view, button = self._writing("answer_instructions")
+        self._row(g, "What Rush, the AI, is told before each question", "For example how long and in what style to answer.",
+                  button, below=view)
+        view, button = self._writing("prompt_instructions")
+        self._row(g, "How to write a tidy prompt", "Used only when it types a prompt.", button, below=view)
+
+    def _keys(self, page):
+        g = self._group(page, "Keys to hold")
+        names = lambda keys: [(k, d.hotkey_label(k) if k else "Off") for k in keys]
+        for key, what, why, keys in (
+                ("hotkey", "Dictation", "Hold it, speak, let go.", KEYS),
+                ("prompt_hotkey", "Ask the AI", "Hold it, ask, let go.", AI_KEYS)):
+            box = self._choice(key, names(keys), d.hotkey_label)
+            self._row(g, what, why, box, self._capture_button(key, box))
+        self._row(g, "Wait before listening",
+                  "How long the key must be held. Raise it if shortcuts with the same key set it off.",
+                  self._slider("start_delay_seconds", 0.05, 0.8, 0.05, lambda v: f"{v:.2f} s"))
+        page.pack_start(self._label("The Fn key can't be used: laptops usually don't tell Linux about it.", "why"),
+                        False, False, 0)
+
+    def _activity(self, page):
+        page.pack_start(self._label("Activity", "heading"), False, False, 0)
+        page.pack_start(self._label("The latest lines of the log. It holds only times and lengths, "
+                                    "never what you said or asked.", "why"), False, False, 0)
+        self.log_view = Gtk.TextView()
+        self.log_view.set_editable(False)
+        self.log_view.set_monospace(True)
+        self.log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        for edge in ("left", "right", "top", "bottom"):
+            getattr(self.log_view, f"set_{edge}_margin")(10)
+        page.pack_start(self.log_view, True, True, 0)
+
+    def _draw_banner(self, widget, cr):
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        size, P = 0.7, d.SwordPopup
+        x, y = w / 2 - 419 * size, h / 2 - P.AXIS * size
+        cr.save()  # a flat glow that ends before the edges do
+        cr.translate(w / 2, h / 2)
+        cr.scale(1, h / w)
+        P._light(cr, 0, 0, w / 2, (0.8, 0.06, 0.12), 0.28)
+        cr.restore()
+        for kind, alpha in (("glow", 0.75), ("sword", 1)):
+            cr.set_source_surface(self.art[kind][0], x, y)
+            cr.paint_with_alpha(alpha)
+        for gem, r in P.GEMS:
+            P._light(cr, x + gem * size, h / 2, r * size, P.COLOURS["red"][1], 0.5)
+        return False
+
+    # ----- choosing keys by pressing them
+
+    def _capture_button(self, key, box):
+        b = Gtk.Button(label="Press keys\u2026")
+        b.set_size_request(150, -1)
+
+        def start(*_):
+            if self.capture:
+                self._end_capture()
+            b.set_label("Press now\u2026")
+            self.capture = {"key": key, "box": box, "button": b, "held": [], "all": [],
+                            "timer": GLib.timeout_add_seconds(8, self._capture_timeout)}
+        b.connect("clicked", start)
+        return b
+
+    def _end_capture(self):
+        c, self.capture = self.capture, None
+        if c["timer"]:
+            GLib.source_remove(c["timer"])
+        c["button"].set_label("Press keys\u2026")
+        return c
+
+    def _capture_timeout(self):
+        self.capture["timer"] = None
+        self._end_capture()
+        self._say("No key arrived. Some keys, such as Fn, never reach Linux.", problem=True)
+        return False
+
+    def _on_key(self, _w, event):
+        if not self.capture:
+            return False
+        name = key_name(event.hardware_keycode - 8)  # X11 counts 8 higher than Linux
+        if name is None:
+            return True
+        c = self.capture
+        if event.type == Gdk.EventType.KEY_PRESS:
+            if name not in c["held"]:
+                c["held"].append(name)
+                c["all"].append(name)
+            return True
+        if name not in c["all"]:  # let go of a key pressed before the button
+            return True
+        self._end_capture()
+        if c["all"] == ["esc"]:
+            return True
+        if len(c["all"]) > 3 or not usable(c["all"]):
+            self._say("Choose Ctrl, Alt, an F key or similar: a letter on its own would set it off while you type.",
+                      problem=True)
+            return True
+        self.cfg[c["key"]] = "+".join(c["all"])
+        self.filling = True
+        c["box"].show_setting()
+        self.filling = False
+        self._changed()
+        return True
+
+    # ----- saving
+
+    def _changes(self):
+        return {k: v for k, v in self.cfg.items() if v != self.saved.get(k)}
+
+    def _changed(self):
+        changes, problem = self._changes(), check_keys(self.cfg)
+        self._say(problem or "You have changes that are not saved yet.", problem=bool(problem))
+        self.save_btn.set_sensitive(not problem and not self.working)
+        self.save_btn.show()
+        self.undo_btn.show()
+        self.bar.set_reveal_child(bool(changes))
+
+    def _say(self, text, problem=False, passing=False):
+        """A message at the bottom. passing: without buttons, and it goes away by itself."""
+        self.message.set_text(text)
+        ctx = self.bar_box.get_style_context()
+        (ctx.add_class if problem else ctx.remove_class)("problem")
+        plain = passing or not self._changes()
+        self.save_btn.set_visible(not plain)
+        self.undo_btn.set_visible(not plain)
+        self.bar.set_reveal_child(True)
+        if plain:
+            GLib.timeout_add_seconds(4, lambda: self.message.get_text() == text and not self._changes()
+                                     and self.bar.set_reveal_child(False) and False)
+
+    def _undo(self):
+        self.cfg = copy.deepcopy(self.saved)
+        for refresher in self.refreshers:
+            refresher()
+        self.bar.set_reveal_child(False)
+
+    def _save(self):
+        changes = self._changes()
+        if self.working or not changes or check_keys(self.cfg):
+            return
+        try:
+            write_config(changes)
+        except OSError as err:
+            self._say(f"Could not save: {err.strerror}", problem=True)
+            return
+        self.saved = copy.deepcopy(self.cfg)
+        if is_running():
+            self._control("restart", "Saved. Dictation is using the new settings.")
+        else:
+            self._say("Saved. They will be used when dictation starts.", passing=True)
+
+    # ----- the running program
+
+    def _control(self, action, done=None):
+        if self.working:
+            return
+        self.working = True
+        self._refresh()
+        if done:
+            self._say("Applying\u2026", passing=True)
+
+        def work():
+            control(action)
+            good = True
+            if action != "stop":
+                end = time.time() + 40
+                while time.time() < end and not (is_running() and is_ready()):
+                    time.sleep(0.4)
+                good = is_running()
+            GLib.idle_add(finish, good)
+
+        def finish(good):
+            self.working = False
+            self._refresh()
+            if not good:
+                self._say("Dictation did not start. The Activity page may say why.", problem=True)
+            elif done:
+                self._say(done, passing=True)
+            if self._changes():  # more was changed in the meantime
+                self._changed()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refresh(self):
+        running = is_running()
+        ready = running and is_ready()
+        colour, text, why = (
+            ("#FBBF5C", "One moment\u2026", "Loading the speech model takes a few seconds.") if self.working or (running and not ready)
+            else ("#6EDC95", "Dictation is ready", f"Hold {d.hotkey_label(self.saved['hotkey'])} and speak.") if ready
+            else ("#8F889F", "Dictation is off", "Your keys do nothing until you start it."))
+        self.state.set_markup(f'<span foreground="{colour}">\u25c6</span>  {d.esc(text)}')
+        self.state_why.set_text(why)
+        self.start_btn.set_visible(not running)
+        self.stop_btn.set_visible(running)
+        self.restart_btn.set_visible(running)
+        for b in (self.start_btn, self.stop_btn, self.restart_btn):
+            b.set_sensitive(not self.working)
+        if self.pages.get_visible_child_name() == "Activity":
+            text = "\n".join(log_lines(40)) or "Nothing yet."
+            buf = self.log_view.get_buffer()
+            if text != buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True):
+                buf.set_text(text)
+        return True
+
+    def _login(self, switch):
+        try:
+            set_start_at_login(switch.get_active())
+        except OSError as err:
+            self._say(f"Could not change it: {err.strerror}", problem=True)
+
+    def _find_models(self):
+        found = ollama_models(self.cfg["ollama_url"])
+
+        def show():
+            if found is None:
+                self.ai_state.set_text("Ollama is not running, so the AI can't answer")
+            elif self.saved["prompt_model"] not in found:
+                self.ai_state.set_text(f"{self.saved['prompt_model']} is not installed")
+            else:
+                self.ai_state.set_text(f"{self.saved['prompt_model']} \u00b7 ready, on this laptop")
+            self.models = found or []
+            self.filling = True
+            self._show_models()
+            self.filling = False
+            return False
+        GLib.idle_add(show)
+
+    def _show_models(self):
+        if self.cfg["prompt_model"] not in self.models:
+            self.models = self.models + [self.cfg["prompt_model"]]
+        self.model_box.remove_all()
+        for m in self.models:
+            self.model_box.append_text(m)
+        self.model_box.set_active(self.models.index(self.cfg["prompt_model"]))
+
+    # ----- trying it out
+
+    def _new_effects(self):
+        if self.effects:
+            self.effects.stop()
+        self.effects = d.Effects(self.cfg)
+        return self.effects
+
+    def _sound(self, name):
+        if not self.cfg["sound_volume"]:
+            self._say("The sounds are off: move Loudness to the right.", problem=True)
+        self._new_effects().play(name)
+
+    def _preview_listening(self):
+        if self.popup:
+            self.popup.destroy()
+        popup = self.popup = d.make_popup(self.cfg, PretendVoice())
+        popup.effects = self._new_effects()
+        popup.show_state("listening", "Listening\u2026")
+        GLib.timeout_add(2800, lambda: self.popup is popup and popup.hide_popup() and False)
+
+    def _preview_answer(self):
+        if self.card:
+            self.card.destroy()
+        card = self.card = d.AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"])
+        card.effects = self._new_effects()
+        gen = card.begin("What will my answers look like?")
+        words = ("Just like this. The two halves wait while the AI **thinks**, then snap together.\n\n"
+                 "- Drag the top to move the box\n- Press `Esc` or the cross to close it").split(" ")
+
+        def write(n=1):
+            if self.card is card and card.gen == gen:
+                if n < len(words):
+                    card.feed(gen, " ".join(words[:n]))
+                    GLib.timeout_add(70, write, n + 1)
+                else:
+                    card.finish(gen, " ".join(words), 2)
+            return False
+        GLib.timeout_add(2200, write)
+
+
+class PanelApp(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="local.voicetools.Panel", flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.window = None
+
+    def do_activate(self):  # a second start only brings the open window to the front
+        if self.window is None:
+            self.window = Panel(self)
+            self.window.show_all()
+            self.window._refresh()
+            self.window.connect("destroy", lambda *_: setattr(self, "window", None))
+        self.window.present_with_time(Gdk.CURRENT_TIME)
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("voice-tools-panel")
+    sys.exit(PanelApp().run(sys.argv))
