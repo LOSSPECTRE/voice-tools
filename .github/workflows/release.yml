@@ -8,6 +8,10 @@ on:
     paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

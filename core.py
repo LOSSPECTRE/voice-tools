@@ -351,7 +351,7 @@ class Ollama:
 
     def answer(self, question, on_text, stream, history=()):
         """history: the chat so far, as messages, oldest first."""
-        system = f"Your name is {rush.NAME}. " + self.cfg["answer_instructions"] + time.strftime(" Today is %A, %-d %B %Y.")
+        system = f"Your name is {rush.NAME}. " + self.cfg["answer_instructions"] + time.strftime(f" Today is %A, {time.localtime().tm_mday} %B %Y.")
         if self.cfg["web_pictures"]:
             system += (" This app can show pictures, so never say that you can't. Only when the user asks to see "
                        "something, reply with just PICTURE: and its full name, for example PICTURE: Eiffel Tower. "
