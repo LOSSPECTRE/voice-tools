@@ -74,6 +74,7 @@ class Microphone:
 system.play = lambda *_: None
 app = desktop.App()
 app.build_menu()
+ok(f"it starts with the Mac keys: {app.cfg['hotkey']}", app.cfg["hotkey"] == "rightalt")
 app.recorder = app.popup.recorder = Microphone()
 app.transcriber.transcribe = lambda audio: "Typed by voice."
 field.clear(); app.keys.start()

@@ -41,18 +41,19 @@ jobs:
           echo "PKG_CONFIG_PATH=$HOME/cairo/lib/pkgconfig:$HOME/cairo/share/pkgconfig" >> "$GITHUB_ENV"
           echo "LDFLAGS=-Wl,-rpath,$HOME/cairo/lib" >> "$GITHUB_ENV"
           echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
-      - run: pip install -r requirements-desktop.txt pyinstaller pillow 2>&1 | tee log.txt
-      - run: python tests/test_desktop.py 2>&1 | tee log.txt
+      - run: pip install -r requirements-desktop.txt pyinstaller pillow 2>&1 | tee -a log.txt
+      - run: python tests/test_desktop.py 2>&1 | tee -a log.txt
       - name: Real keys and typing on the Mac
         if: runner.os == 'macOS'
-        run: python tests/check_mac.py 2>&1 | tee log.txt
-      - run: pyinstaller --noconfirm packaging/voice-tools.spec 2>&1 | tee log.txt
+        run: python tests/check_mac.py 2>&1 | tee -a log.txt
+      - if: ${{ !cancelled() }}  # also after a failed check, to see all problems at once
+        run: pyinstaller --noconfirm packaging/voice-tools.spec 2>&1 | tee -a log.txt
       - name: Check the packaged app, then make the disk image
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          python packaging/oldest_macos.py "dist/Voice Tools.app" 14.0 2>&1 | tee log.txt
+          python packaging/oldest_macos.py "dist/Voice Tools.app" 14.0 2>&1 | tee -a log.txt
           say -o speech.wav --data-format=LEI16@16000 "The quick brown fox jumps over the lazy dog."
-          "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check "$PWD/speech.wav" 2>&1 | tee log.txt
+          "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check "$PWD/speech.wav" 2>&1 | tee -a log.txt
           mkdir dmg && cp -R "dist/Voice Tools.app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Voice Tools" -srcfolder dmg -format UDZO dist/VoiceTools-macOS.dmg
       - name: Check the packaged app, then make the installer
@@ -67,7 +68,7 @@ jobs:
       - name: Say what went wrong
         if: failure()
         run: |
-          grep -v "plugin does not support" log.txt | tail -n 25 | cut -c1-300 > short.txt || true
+          { grep -E "^BAD" log.txt; echo ...; grep -v "plugin does not support" log.txt | tail -n 25; } | cut -c1-300 > short.txt || true
           echo "::error::$(sed 's/%/%25/g' short.txt | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v4
         with:

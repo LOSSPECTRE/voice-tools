@@ -24,12 +24,14 @@ HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))  # _
 
 def _data_folder():
     """Where settings, the log and the speech model live. On Ubuntu that is the project folder."""
-    if sys.platform == "darwin":
+    if os.environ.get("VOICE_TOOLS_DATA"):  # the tests keep away from the user's settings
+        path = os.environ["VOICE_TOOLS_DATA"]
+    elif sys.platform == "darwin":
         path = os.path.expanduser("~/Library/Application Support/VoiceTools")
     elif sys.platform == "win32":
         path = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "VoiceTools")
     else:
-        return os.environ.get("VOICE_TOOLS_DATA") or HERE
+        return HERE
     os.makedirs(path, exist_ok=True)
     return path
 
