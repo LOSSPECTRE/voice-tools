@@ -5,7 +5,8 @@ faster-whisper==1.2.1
 huggingface_hub==2.8.0
 numpy==2.5.5
 onnx-asr==0.13.0
-onnxruntime==1.32.0
+onnxruntime==1.32.0; sys_platform != "darwin" or platform_machine != "x86_64"
+onnxruntime==1.23.2; sys_platform == "darwin" and platform_machine == "x86_64"  # the last one for Intel Macs
 pycairo==1.25.1
 PySide6-Essentials==6.9.3
 sounddevice

@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6E0B6C1D-6C0E-4C5B-9B8B-3E6C2F7B51A4}
 AppName=Voice Tools
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=LOSSPECTRE
 AppPublisherURL=https://github.com/LOSSPECTRE/voice-tools
 DefaultDirName={autopf}\Voice Tools

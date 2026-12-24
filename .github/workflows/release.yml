@@ -20,7 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - {name: macOS, os: macos-latest, conda: osx-arm64, oldest: "14.0"}
+          - {name: macOS-Intel, os: macos-15-intel, conda: osx-64, oldest: "13.0"}
+          - {name: Windows, os: windows-latest}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'windows-latest' }}  # a Windows problem does not hold up the others
     timeout-minutes: 40
@@ -36,12 +40,18 @@ jobs:
           python-version: "3.12"
       - if: runner.os == 'macOS'
         run: |  # Homebrew's cairo only runs on Macs as new as this one; conda-forge's also on older ones
-          brew install micromamba pkg-config
-          micromamba create -y -q -p "$HOME/cairo" -c conda-forge cairo
+          curl -fsSL "https://micro.mamba.pm/api/micromamba/${{ matrix.conda }}/latest" | tar -xj bin/micromamba
+          bin/micromamba create -y -q -p "$HOME/cairo" -c conda-forge cairo pkg-config
+          echo "PKG_CONFIG=$HOME/cairo/bin/pkg-config" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$HOME/cairo/lib/pkgconfig:$HOME/cairo/share/pkgconfig" >> "$GITHUB_ENV"
           echo "LDFLAGS=-Wl,-rpath,$HOME/cairo/lib" >> "$GITHUB_ENV"
-          echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.oldest }}" >> "$GITHUB_ENV"
       - run: pip install -r requirements-desktop.txt pyinstaller pillow 2>&1 | tee -a log.txt
+      - name: The numpy for older Intel Macs
+        if: matrix.name == 'macOS-Intel'
+        run: |  # pip picks one that needs macOS 14
+          pip download -q --no-deps --only-binary=:all: --platform macosx_13_0_x86_64 -d wheels "$(grep ^numpy requirements-desktop.txt)"
+          pip install --force-reinstall --no-deps wheels/numpy*.whl
       - run: python tests/test_desktop.py 2>&1 | tee -a log.txt
       - name: Real keys and typing on the Mac
         if: runner.os == 'macOS'
@@ -51,12 +61,12 @@ jobs:
       - name: Check the packaged app, then make the disk image
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          python packaging/oldest_macos.py "dist/Voice Tools.app" 14.0 2>&1 | tee -a log.txt || late=1
+          python packaging/oldest_macos.py "dist/Voice Tools.app" ${{ matrix.oldest }} 2>&1 | tee -a log.txt || late=1
           say -o speech.wav --data-format=LEI16@16000 "The quick brown fox jumps over the lazy dog."
           "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check "$PWD/speech.wav" 2>&1 | tee -a log.txt
           [ -z "${late:-}" ]
           mkdir dmg && cp -R "dist/Voice Tools.app" dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname "Voice Tools" -srcfolder dmg -format UDZO dist/VoiceTools-macOS.dmg
+          hdiutil create -volname "Voice Tools" -srcfolder dmg -format UDZO dist/VoiceTools-${{ matrix.name }}.dmg
       - name: Check the packaged app, then make the installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -73,10 +83,10 @@ jobs:
           echo "::error::$(sed 's/%/%25/g' short.txt | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ runner.os }}
+          name: ${{ matrix.name }}
           if-no-files-found: error
           path: |
-            dist/VoiceTools-macOS.dmg
+            dist/VoiceTools-macOS*.dmg
             dist/VoiceTools-Windows.exe
 
   ubuntu:
