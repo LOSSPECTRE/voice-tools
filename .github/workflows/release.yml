@@ -41,7 +41,8 @@ jobs:
       - if: runner.os == 'macOS'
         run: |  # Homebrew's cairo only runs on Macs as new as this one; conda-forge's also on older ones
           curl -fsSL "https://micro.mamba.pm/api/micromamba/${{ matrix.conda }}/latest" | tar -xj bin/micromamba
-          bin/micromamba create -y -q -p "$HOME/cairo" -c conda-forge cairo pkg-config zlib
+          bin/micromamba create -y -q -p "$HOME/cairo" -c conda-forge cairo pkg-config
+          perl -ni -e 'print unless /^Requires\.private/' "$HOME"/cairo/lib/pkgconfig/*.pc  # only for static builds, and their files are missing
           echo "PKG_CONFIG=$HOME/cairo/bin/pkg-config" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$HOME/cairo/lib/pkgconfig:$HOME/cairo/share/pkgconfig" >> "$GITHUB_ENV"
           echo "LDFLAGS=-Wl,-rpath,$HOME/cairo/lib" >> "$GITHUB_ENV"
