@@ -73,6 +73,7 @@ canvas { display: block; width: min(76rem, 118vw); aspect-ratio: 870 / 216; posi
 .system ol { padding-left: 1.3rem; max-width: 60ch; }
 .system li + li { margin-top: .4rem; }
 .system li::marker { color: var(--violet); font-weight: 700; }
+.choices { display: grid; gap: .75rem; text-align: center; }
 .system .note { color: var(--steel); margin-top: .8rem; max-width: 60ch; }
 
 .facts { margin-top: clamp(5rem, 13vh, 9rem); display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.5rem 3.5rem; }
@@ -83,7 +84,7 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
 
 @media (max-width: 52rem) {
   .hero .words, .ask, .facts, .system { grid-template-columns: minmax(0, 1fr); }
-  .system .button { justify-self: start; }
+  .system .button, .choices { justify-self: start; }
   .keys { flex-direction: column; align-items: center; }
   header { gap: 1.1rem; } header .extra { display: none; }
 }
@@ -158,17 +159,21 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
       <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-Windows.exe">Download for Windows</a>
     </article>
     <article class="system" data-os="mac">
-      <div><h3>macOS</h3><small>14 or newer, Apple chip (M1 and later). Beta</small></div>
+      <div><h3>macOS</h3><small>Apple chip (M1 and later): macOS 14 or newer<br>Intel chip: macOS 13.4 or newer<br>Beta</small></div>
       <div>
         <ol>
+          <li>Choose the download for your chip. <strong>Apple menu &gt; About This Mac</strong> shows which one you have.</li>
           <li>Open the file and drag Voice Tools into Applications.</li>
           <li>Open it. If macOS blocks it, go to <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</li>
           <li>Allow <strong>Accessibility</strong> (so it can type) and the <strong>Microphone</strong>.</li>
           <li>Hold <strong>Right Option</strong> and speak. To ask Rush, hold <strong>Right Command + Right Option</strong>.</li>
         </ol>
-        <p class="note">macOS blocks it at first because the app isn’t signed with a paid Apple certificate.</p>
+        <p class="note">macOS blocks it at first because the app isn’t signed with a paid Apple certificate. On an Intel Mac, Rush takes longer to answer.</p>
       </div>
-      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-macOS.dmg">Download for macOS</a>
+      <div class="choices">
+        <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-macOS.dmg">Download for Apple chip</a>
+        <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-macOS-Intel.dmg">Download for Intel chip</a>
+      </div>
     </article>
   </div>
 </section>
@@ -200,7 +205,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (os) {
   const mine = document.querySelector(`[data-os=${os}]`), link = mine.querySelector(".button");
   $("systems").prepend(mine);
-  $("main-download").textContent = link.textContent;
+  $("main-download").textContent = os === "mac" ? "Download for macOS" : link.textContent;
 }
 if (os === "mac") { $("key-type").textContent = "Right Option"; $("key-ask").textContent = "Right Command + Right Option"; }
 
