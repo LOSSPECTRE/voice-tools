@@ -22,5 +22,5 @@ if sys.platform == "darwin":
     BUNDLE(folder, name="Voice Tools.app", icon=os.path.join(ROOT, "assets", "icon.png"),
            bundle_identifier="com.losspectre.voicetools", version=VERSION,
            info_plist={"LSUIElement": True,  # lives in the menu bar, not in the Dock
-                       "LSMinimumSystemVersion": "13.0" if platform.machine() == "x86_64" else "14.0", "NSHighResolutionCapable": True,
+                       "LSMinimumSystemVersion": "13.4" if platform.machine() == "x86_64" else "14.0", "NSHighResolutionCapable": True,
                        "NSMicrophoneUsageDescription": "Voice Tools writes down what you say. Your voice never leaves this Mac."})
