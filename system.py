@@ -1,8 +1,9 @@
 """What macOS and Windows each do in their own way: reading held keys, typing, permissions and
 starting at login. The microphone and speakers (sounddevice) work the same on both.
 
-Keys are polled, not hooked: nothing sits between the keyboard and other programs, and no key that
-is pressed is ever stored. On other systems (for the tests) Keys and typing are stand-ins.
+Nothing sits between the keyboard and other programs, and no key that is pressed is ever stored: the
+state of the keys is only looked at. macOS mixes up left and right that way, so there it also tells
+this program when a modifier key (Option, Command, ...) changes, and only those. On other systems (for the tests) Keys and typing are stand-ins.
 """
 import os
 import subprocess
@@ -36,7 +37,39 @@ if MAC:
              "leftshift": 56, "rightshift": 60, "fn": 63}
     OTHERS = [c for c in range(127) if c not in CODES.values() and c != 57]  # 57: Caps Lock
 
+    # Which side a modifier is on: IOLLEvent.h, NX_DEVICE...KEYMASK (Fn has only one)
+    SIDES = {59: 0x1, 62: 0x2000, 58: 0x20, 61: 0x40, 55: 0x8, 54: 0x10, 56: 0x2, 60: 0x4, 63: 0x800000}
+    _modifiers = set()  # the codes of those held now
+    _tap = None
+    _next_try = 0.0
+
+    def _changed(_proxy, kind, event, _info):
+        if kind == Quartz.kCGEventFlagsChanged:
+            flags = Quartz.CGEventGetFlags(event)
+            _modifiers.clear()
+            _modifiers.update(code for code, bit in SIDES.items() if flags & bit)
+        elif _tap is not None:  # macOS paused it, for example after sleep
+            _modifiers.clear()
+            Quartz.CGEventTapEnable(_tap, True)
+        return event
+
+    def _listen():
+        """Needs the Accessibility permission, so keep trying until the user has given it."""
+        global _tap, _next_try
+        if _tap is not None or time.time() < _next_try or threading.current_thread() is not threading.main_thread():
+            return
+        _next_try = time.time() + 2
+        _tap = Quartz.CGEventTapCreate(Quartz.kCGSessionEventTap, Quartz.kCGHeadInsertEventTap,
+                                       Quartz.kCGEventTapOptionListenOnly,
+                                       Quartz.CGEventMaskBit(Quartz.kCGEventFlagsChanged), _changed, None)
+        if _tap is not None:
+            source = Quartz.CFMachPortCreateRunLoopSource(None, _tap, 0)
+            Quartz.CFRunLoopAddSource(Quartz.CFRunLoopGetMain(), source, Quartz.kCFRunLoopCommonModes)
+            Quartz.CGEventTapEnable(_tap, True)
+
     def _down(code):
+        if code in SIDES:
+            return code in _modifiers
         return Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateCombinedSessionState, code)
 
     def _type(text):
@@ -110,6 +143,8 @@ else:
 
 def held():
     """The names of the modifier keys that are down, and "other" if any other key is."""
+    if MAC:
+        _listen()
     keys = {name for name, code in CODES.items() if _down(code)}
     if keys and any(_down(c) for c in OTHERS):
         keys.add("other")

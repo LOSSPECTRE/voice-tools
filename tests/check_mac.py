@@ -43,12 +43,22 @@ NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
 field.activateWindow(); field.setFocus(); pump(1.5)
 ok("the test window has the focus", field.hasFocus() and field.isActiveWindow())
 
+system.held(); pump(0.3)
+ok("macOS reports the modifier keys", system._tap is not None)
+key(58, True, Q.kCGEventFlagMaskAlternate | 0x20); pump(0.3)
+ok(f"Left Option is not mistaken for the right one: {system.held()}", system.held() == {"leftalt"})
+key(58, False, 0); pump(0.3)
 key(61, True, OPTION); pump(0.3)
 ok(f"Right Option is seen: {system.held()}", system.held() == {"rightalt"})
 key(54, True, OPTION | COMMAND); pump(0.3)
 ok(f"and Right Command with it: {system.held()}", system.held() == {"rightalt", "rightcmd"})
 key(54, False, OPTION); key(61, False, 0); pump(0.3)
 ok(f"nothing is held afterwards: {system.held()}", not system.held())
+
+key(61, True, OPTION); key(0, True, OPTION); pump(0.3)
+ok(f"another key with it is noticed: {system.held()}", system.held() == {"rightalt", "other"})
+key(0, False, OPTION); key(61, False, 0); pump(0.3)
+field.clear()
 
 text = "H\u00e9llo \u201cworld\u201d, it's 5% \U0001F600 ok?"
 ok("typing is accepted", system.type_text(text)); pump(1)
