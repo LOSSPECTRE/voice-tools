@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Tools: hold a key, speak, and it is typed</title>
+<meta name="description" content="Free voice typing and a voice AI for Ubuntu, Windows and macOS. Speech recognition and AI answers run on your own computer.">
+<link rel="icon" href="icon.png">
+<style>
+@font-face { font-family: "Pirata One"; src: url(fonts/PirataOne.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url(fonts/AlegreyaSans-Regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url(fonts/AlegreyaSans-Medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url(fonts/AlegreyaSans-Bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --ground: #131118; --sunk: #0D0B11; --line: #393443; --steel: #B8B2C6; --text: #F2F0F7;
+  --violet: #A78BFA; --violet-deep: #6D43D9; --red: #FF4351;
+  --edge: max(1.25rem, calc((100vw - 68rem) / 2));
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--ground); color: var(--text); overflow-x: hidden;
+       font: 400 1.1875rem/1.5 "Alegreya Sans", "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+h1, h2, h3 { font-family: "Pirata One", serif; font-weight: 400; text-wrap: balance; line-height: 1.05; }
+h1 { font-size: clamp(2.9rem, 7.2vw, 5.25rem); }
+h2 { font-size: clamp(2.1rem, 4.2vw, 3.1rem); }
+h3 { font-size: 1.9rem; }
+a { color: var(--violet); text-underline-offset: .2em; }
+a:hover { color: #C9B8FF; }
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+code { font: .86em ui-monospace, "Ubuntu Mono", Consolas, monospace; background: var(--sunk); padding: .15em .4em; overflow-wrap: anywhere; }
+section, header, footer { padding-inline: var(--edge); }
+
+header { display: flex; align-items: center; gap: 1.75rem; padding-block: 1.25rem; }
+header .name { display: flex; align-items: center; gap: .6rem; margin-right: auto; color: var(--text); text-decoration: none;
+               font: 1.6rem/1 "Pirata One", serif; }
+header a:not(.name) { color: var(--steel); text-decoration: none; }
+header a:not(.name):hover { color: var(--text); }
+
+.hero { padding-top: clamp(1.5rem, 5vh, 3.5rem); }
+.hero .words { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.5rem 3rem; align-items: end; }
+.hero p { color: var(--steel); max-width: 34ch; }
+.button { display: inline-block; padding: .8rem 1.5rem; background: var(--violet-deep); color: #fff; font-weight: 700; text-decoration: none;
+          clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); transition: background .15s; }
+.button:hover { background: #7F56EC; color: #fff; }
+.hero .button { margin-top: 1.1rem; }
+
+.stage { margin: clamp(.5rem, 3vh, 2rem) calc(-1 * var(--edge)) 0; padding-inline: var(--edge); overflow-x: clip; }
+canvas { display: block; width: min(76rem, 118vw); aspect-ratio: 870 / 216; position: relative; left: 50%; translate: -50% 0; pointer-events: none; }
+.field { max-width: 46rem; margin: 0 auto; min-height: 3.6rem; padding: .85rem 1.1rem; background: var(--sunk); border: 1px solid var(--line);
+         font-size: 1.25rem; }
+.field .rush { color: var(--violet); }
+.field i { display: inline-block; width: 2px; height: 1.15em; margin-left: 2px; vertical-align: -.2em; background: var(--text); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem 2.5rem; margin-top: 1.5rem; }
+.keys div { display: flex; align-items: center; gap: .8rem; color: var(--steel); }
+.keys button { font: 700 1rem "Alegreya Sans", system-ui, sans-serif; color: var(--text); padding: .75rem 1.15rem .85rem; border: 1px solid #56505F;
+               border-bottom-width: 4px; border-radius: 6px; background: #24212C; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.keys button.down { border-bottom-width: 1px; translate: 0 3px; background: #1A1820; }
+.keys .red.down { border-color: var(--red); } .keys .violet.down { border-color: var(--violet); }
+
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1rem 3.5rem; align-items: center; margin-top: clamp(5rem, 13vh, 9rem); }
+.ask img { width: 100%; height: auto; display: block; }
+.ask p { margin-top: 1rem; color: var(--steel); }
+.ask p strong { color: var(--text); font-weight: 500; }
+
+.get { margin-top: clamp(5rem, 13vh, 9rem); padding-block: clamp(3rem, 8vh, 5rem); background: var(--sunk); }
+.get > p { color: var(--steel); max-width: 60ch; margin-top: .8rem; }
+.system { display: grid; grid-template-columns: 13rem minmax(0, 1fr) auto; gap: .75rem 2.5rem; align-items: start; padding-block: 2.25rem; border-top: 1px solid var(--line); }
+.system:first-child { margin-top: 2.5rem; }
+.system small { display: block; margin-top: .3rem; font-size: 1rem; color: var(--steel); }
+.system ol { padding-left: 1.3rem; max-width: 60ch; }
+.system li + li { margin-top: .4rem; }
+.system li::marker { color: var(--violet); font-weight: 700; }
+.system .note { color: var(--steel); margin-top: .8rem; max-width: 60ch; }
+
+.facts { margin-top: clamp(5rem, 13vh, 9rem); display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.5rem 3.5rem; }
+.facts dl { display: grid; gap: 1.4rem; }
+.facts dt { font-weight: 700; }
+.facts dd { color: var(--steel); max-width: 62ch; }
+footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1px solid var(--line); color: var(--steel); display: flex; flex-wrap: wrap; gap: .5rem 2rem; justify-content: space-between; }
+
+@media (max-width: 52rem) {
+  .hero .words, .ask, .facts, .system { grid-template-columns: minmax(0, 1fr); }
+  .system .button { justify-self: start; }
+  .keys { flex-direction: column; align-items: center; }
+  header { gap: 1.1rem; } header .extra { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .field i { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="name" href="#top"><img src="icon.png" width="32" height="32" alt="">Voice Tools</a>
+  <a class="extra" href="#rush">Ask Rush</a>
+  <a href="#download">Download</a>
+  <a href="https://github.com/LOSSPECTRE/voice-tools">GitHub</a>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="words">
+    <h1>Hold a key, speak, and it’s typed</h1>
+    <div>
+      <p>Voice typing for any text box, and an AI you can ask out loud. Both run on your own computer, for free.</p>
+      <a class="button" id="main-download" href="#download">Download</a>
+    </div>
+  </div>
+  <div class="stage">
+    <canvas id="sword" role="img" aria-label="A sword in two halves that snap together while you hold the key"></canvas>
+    <div class="field" aria-live="polite"><span id="typed"></span><i></i></div>
+    <div class="keys">
+      <div><button class="red" id="key-type" type="button">Right Ctrl</button> hold to dictate</div>
+      <div><button class="violet" id="key-ask" type="button">Left Ctrl + Right Ctrl</button> hold to ask Rush</div>
+    </div>
+  </div>
+</section>
+
+<section class="ask" id="rush">
+  <div>
+    <h2>Rush answers while you keep working</h2>
+    <p>Hold the second key combination and ask. The box waits in two halves while Rush thinks, then snaps together with the answer. It never takes the keyboard from the app you’re in.</p>
+    <p><strong>Keep the chat going</strong> by voice, or by typing in the box. Close it and the chat is forgotten.</p>
+    <p><strong>Say “show me a red panda”</strong> and Rush finds a picture on Wikipedia or Openverse, if you switch that on.</p>
+  </div>
+  <picture>
+    <source srcset="rush-still.webp" media="(prefers-reduced-motion: reduce)">
+    <img src="rush.webp" width="1032" height="546" loading="lazy" alt="The answer box: Rush, a small violet cube, stands on a sword while the question “What is the tallest animal?” is answered.">
+  </picture>
+</section>
+
+<section class="get" id="download">
+  <h2>Download</h2>
+  <p>The first start downloads the speech model once (about 620 MB). After that, dictation works without internet.</p>
+  <div id="systems">
+    <article class="system" data-os="linux">
+      <div><h3>Ubuntu</h3><small>24.04 with GNOME</small></div>
+      <div>
+        <ol>
+          <li>Extract the file and open a terminal in the new <code>voice-tools</code> folder.</li>
+          <li>Run <code>./install.sh</code> and enter your password when it asks.</li>
+          <li>Hold <strong>Right Ctrl</strong> and speak.</li>
+        </ol>
+      </div>
+      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-Ubuntu.tar.gz">Download for Ubuntu</a>
+    </article>
+    <article class="system" data-os="windows">
+      <div><h3>Windows</h3><small>10 or 11, 64-bit. Beta</small></div>
+      <div>
+        <ol>
+          <li>Open the installer. If Windows shows a blue warning, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+          <li>Voice Tools appears beside the clock.</li>
+          <li>Hold <strong>Right Ctrl</strong> and speak.</li>
+        </ol>
+        <p class="note">Windows warns because the app isn’t signed with a paid certificate. The code is public if you want to check it.</p>
+      </div>
+      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-Windows.exe">Download for Windows</a>
+    </article>
+    <article class="system" data-os="mac">
+      <div><h3>macOS</h3><small>13 or newer, Apple chip (M1 and later). Beta</small></div>
+      <div>
+        <ol>
+          <li>Open the file and drag Voice Tools into Applications.</li>
+          <li>Open it. If macOS blocks it, go to <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</li>
+          <li>Allow <strong>Accessibility</strong> (so it can type) and the <strong>Microphone</strong>.</li>
+          <li>Hold <strong>Right Option</strong> and speak. To ask Rush, hold <strong>Right Command + Right Option</strong>.</li>
+        </ol>
+        <p class="note">macOS blocks it at first because the app isn’t signed with a paid Apple certificate.</p>
+      </div>
+      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/VoiceTools-macOS.dmg">Download for macOS</a>
+    </article>
+  </div>
+</section>
+
+<section class="facts">
+  <h2>Before you install</h2>
+  <dl>
+    <div><dt>To ask Rush, add Ollama</dt><dd>Install the free <a href="https://ollama.com">Ollama</a>, then run <code>ollama pull gemma4:e2b-it-qat</code> once. The AI needs about 4 GB of free memory. Dictation works without it.</dd></div>
+    <div><dt>What leaves your computer</dt><dd>Your voice, your dictation and your chats stay on it and aren’t saved. If you switch pictures on, only the name of what you want to see is sent to Wikipedia or Openverse.</dd></div>
+    <div><dt>Dictation is in English</dt><dd>That is what the most accurate model understands. You can choose Whisper in the settings for other languages.</dd></div>
+    <div><dt>Rush can be wrong</dt><dd>It’s a small AI that fits on a laptop. Check facts that matter.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <span>Voice Tools by LOSSPECTRE</span>
+  <a href="https://github.com/LOSSPECTRE/voice-tools/issues">Report a problem</a>
+</footer>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const agent = navigator.userAgent, touch = matchMedia("(pointer: coarse)").matches;
+const os = /Android|iPhone|iPad/.test(agent) ? null : /Mac/.test(agent) ? "mac" : /Win/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "linux" : null;
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// The visitor's own system comes first
+if (os) {
+  const mine = document.querySelector(`[data-os=${os}]`), link = mine.querySelector(".button");
+  $("systems").prepend(mine);
+  $("main-download").textContent = link.textContent;
+}
+if (os === "mac") { $("key-type").textContent = "Right Option"; $("key-ask").textContent = "Right Command + Right Option"; }
+
+// The sword: the same shapes, places and movement as in the app (swordart.py)
+const W = 870, H = 216, AXIS = 111, TIP = 128, GUARD = 554, CUT = 431, SPLIT = 92, GEMS = [[587, 30], [711, 17]];
+const TINT = { red: ["255,26,41", "255,158,148"], violet: ["140,77,255", "217,194,255"] };
+const EDGE = [[9, 0], [9, 93], [-5, 103], [5, 109], [-8, 117], [3, 122], [-6, 131], [-6, H]];
+const canvas = $("sword"), g = canvas.getContext("2d"), art = {};
+for (const hue of ["red", "violet"]) for (const kind of ["sword", "glow"]) {
+  const image = art[kind + hue] = new Image();
+  image.onload = () => { if (calm) draw(0); };
+  image.src = `${kind}-${hue}.webp`;
+}
+let hue = "red", holding = false, gap = SPLIT * .55, from = gap, joinAt = 0, hitAt = -9, power = .15, flow = 0, sparks = [], last = 0, seen = true;
+
+function line(points, alpha, width) {
+  const [colour, core] = TINT[hue];
+  g.beginPath(); points.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p));
+  for (const [w, a, c] of [[width * 4.5, .16, colour], [width * 2, .42, colour], [width * .8, .95, core]]) {
+    g.lineWidth = w; g.strokeStyle = `rgba(${c},${a * alpha})`; g.stroke();
+  }
+}
+function light(x, y, r, c, alpha) {
+  const fill = g.createRadialGradient(x, y, 0, x, y, r);
+  fill.addColorStop(0, `rgba(${c},${alpha})`); fill.addColorStop(1, `rgba(${c},0)`);
+  g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+}
+function halves(kind, alpha) {
+  const image = art[kind + hue];
+  if (!image.complete || !image.naturalWidth) return;
+  g.globalAlpha = Math.min(1, alpha);
+  for (const [side, dx] of gap < .5 ? [[null, 0]] : [[0, -gap], [W, gap]]) {
+    g.save(); g.translate(dx, 0);
+    if (side !== null) { g.beginPath(); g.moveTo(side, 0); EDGE.forEach(([x, y]) => g.lineTo(CUT + x, y)); g.lineTo(side, H); g.clip(); }
+    g.drawImage(image, 96, 18, 678, 192); g.restore();
+  }
+  g.globalAlpha = 1;
+}
+function strands(front) {
+  for (let k = 0; k < 3; k++) {
+    let run = [];
+    for (let i = 0; i <= 72; i++) {
+      const u = i / 72, turn = u * [15, 10.5, 19][k] + flow * [1, .8, 1.25][k] + k * 2.1, v = u * 1.15 + .03;
+      if (Math.cos(turn) * (front ? 1 : -1) > -.15) {
+        const size = v < 1 ? (13 + 15 * power) * Math.sin(Math.PI * v) ** .6 * (.72 + .28 * Math.sin(flow * .9 + u * 8 + k * 2)) : 0;
+        run.push([TIP + (GUARD + 10 - TIP) * u, AXIS + size * Math.sin(turn)]);
+      } else { if (run.length > 1) line(run, .25 + .7 * power, 1.5); run = []; }
+    }
+    if (run.length > 1) line(run, .25 + .7 * power, 1.5);
+  }
+}
+function bolt(x1, y1, x2, y2) {
+  const points = [[x1, y1]];
+  for (let i = 1; i < 7; i++) points.push([x1 + (x2 - x1) * i / 7 + Math.random() * 8 - 4, y1 + (y2 - y1) * i / 7 + Math.random() * 16 - 8]);
+  line([...points, [x2, y2]], .85, 1.1);
+}
+function draw(now) {
+  const scale = canvas.clientWidth / W * Math.min(2, devicePixelRatio || 1);
+  if (canvas.width !== Math.round(W * scale)) { canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale); }
+  g.setTransform(scale, 0, 0, scale, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = "round";
+  const [colour, core] = TINT[hue], since = now - hitAt, flash = Math.exp(-6 * since), joined = gap < .5;
+  if (since < .4) g.translate(3 * flash * Math.sin(since * 70), 2 * flash * Math.cos(since * 55));
+  halves("glow", .3 + .55 * power + .1 * Math.sin(now * 3) + .4 * flash);
+  if (joined && !calm) strands(false);
+  halves("sword", 1);
+  if (joined && !calm) strands(true);
+  for (const [x, r] of GEMS) light(x + gap, AXIS, r * (.8 + .5 * power), core, .3 + .4 * power);
+  if (!joined) {
+    for (const side of [-1, 1]) light(CUT + side * gap, AXIS, 26, colour, .75);
+    if (!calm) bolt(CUT - gap, AXIS + Math.random() * 18 - 9, CUT + gap, AXIS + Math.random() * 18 - 9);
+  }
+  if (since < .6) light(CUT, AXIS, 30 + 90 * Math.min(1, since / .4), core, .95 * flash);
+  for (const s of sparks) { const left = 1 - s.age / s.life; light(s.x, s.y, s.r * 2.4, core, left); }
+}
+function frame(ms) {
+  const now = ms / 1000, dt = Math.min(.1, now - last); last = now;
+  if (seen && !document.hidden) {
+    if (holding && gap > 0) {
+      const x = (now - joinAt) / .5; gap = Math.max(0, from * (1 - x ** 3));
+      if (x >= 1) {
+        gap = 0; hitAt = now; power = 1;
+        for (let i = 0; i < 26; i++) { const a = Math.random() * 7, v = 60 + Math.random() * 200; sparks.push({ x: CUT, y: AXIS, vx: v * Math.cos(a), vy: v * Math.sin(a) * .7, age: 0, life: .25 + Math.random() * .35, r: 1 + Math.random() }); }
+      }
+    } else if (!holding) gap += (SPLIT * .55 + 3 * Math.sin(now * 2) - gap) * Math.min(1, dt * 5);
+    const voice = holding ? .45 + .4 * Math.sin(now * 5) * Math.sin(now * 1.7) : .1;
+    power += (voice - power) * Math.min(1, dt * 5); flow += dt * (3 + 7 * power);
+    if (gap === 0 && sparks.length < 40 && Math.random() < dt * 34 * power) sparks.push({ x: TIP + 20 + Math.random() * 430, y: AXIS - 6, vx: Math.random() * 28 - 14, vy: -22 - Math.random() * 30, age: 0, life: .5 + Math.random() * .6, r: .8 + Math.random() });
+    sparks = sparks.filter(s => (s.x += s.vx * dt, s.y += s.vy * dt, (s.age += dt) < s.life));
+    draw(now);
+  }
+  requestAnimationFrame(frame);
+}
+new IntersectionObserver(e => seen = e[0].isIntersecting).observe(canvas);
+
+// Holding a key, with the mouse, a finger or the real key
+const SAID = ["See you at seven, I’ll bring the cake.", "Could you send me the notes from today?", "This sentence was spoken, not typed."];
+const ASKED = [["What is the tallest animal?", "The giraffe, up to 5.5 metres."], ["How many bones does a shark have?", "None. Its skeleton is cartilage."]];
+let turn = 0, job = 0, since = 0;
+async function write(text, node, mine) {
+  for (const word of text.split(/(?<= )/)) {
+    if (mine !== job) return;
+    node.append(word); await new Promise(r => setTimeout(r, calm ? 0 : 55));
+  }
+}
+function press(ask) {
+  if (holding) { if (ask) { hue = "violet"; $("key-ask").classList.add("down"); $("key-type").classList.remove("down"); } return; }
+  job++; holding = true; hue = ask ? "violet" : "red"; since = performance.now();
+  from = Math.max(gap, 24); joinAt = since / 1000; $("typed").textContent = "";
+  $(ask ? "key-ask" : "key-type").classList.add("down");
+  if (calm) { gap = 0; power = .6; draw(0); }
+}
+function release() {
+  if (!holding) return;
+  const mine = job, ask = hue === "violet";
+  for (const key of ["key-ask", "key-type"]) $(key).classList.remove("down");
+  setTimeout(async () => {  // a quick click still shows the whole movement
+    if (mine !== job) return;
+    holding = false; const n = turn++;
+    if (calm) { gap = SPLIT * .55; draw(0); }
+    if (!ask) return write(SAID[n % SAID.length], $("typed"), mine);
+    const [question, answer] = ASKED[n % ASKED.length], who = document.createElement("span");
+    await write(question + " ", $("typed"), mine);
+    if (mine !== job) return;
+    who.className = "rush"; $("typed").append(who); write(answer, who, mine);
+  }, Math.max(150, 1300 - (performance.now() - since)));
+}
+for (const [id, ask] of [["key-type", false], ["key-ask", true]]) {
+  const key = $(id);
+  key.addEventListener("pointerdown", e => { e.preventDefault(); key.focus({ preventScroll: true }); press(ask); });
+  key.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); press(ask); } });
+  key.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") release(); });
+  key.addEventListener("contextmenu", e => e.preventDefault());
+}
+addEventListener("pointerup", release); addEventListener("pointercancel", release); addEventListener("blur", release);
+const main = os === "mac" ? "AltRight" : "ControlRight", second = os === "mac" ? "MetaRight" : "ControlLeft", down = new Set();
+addEventListener("keydown", e => { down.add(e.code); if (!e.repeat && down.has(main)) press(down.has(second)); });
+addEventListener("keyup", e => { down.delete(e.code); if (e.code === main || e.code === second) { if (hue === "violet" || e.code === main) release(); } });
+addEventListener("blur", () => down.clear());
+
+if (calm) draw(0); else {
+  requestAnimationFrame(frame);
+  setTimeout(() => { if (!job) { press(false); release(); } }, 900);  // once by itself, to show what happens
+}
+</script>
+</body>
+</html>

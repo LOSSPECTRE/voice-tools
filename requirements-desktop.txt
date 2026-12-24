@@ -1,0 +1,11 @@
+# The macOS and Windows app (desktop.py)
+faster-whisper==1.2.1
+huggingface_hub==2.8.0
+numpy==2.5.5
+onnx-asr==0.13.0
+onnxruntime==1.32.0
+pycairo==1.25.1
+PySide6-Essentials
+sounddevice
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices; sys_platform == "darwin"

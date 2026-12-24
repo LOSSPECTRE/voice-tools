@@ -1,0 +1,25 @@
+# Builds the macOS and Windows app:  pyinstaller packaging/voice-tools.spec
+import os
+import sys
+
+from PyInstaller.utils.hooks import collect_all, collect_data_files
+
+ROOT = os.path.dirname(SPECPATH)
+VERSION = "1.0.0"
+datas = [(os.path.join(ROOT, "assets", name), "assets") for name in
+         ("icon.png", "sword-red.png", "sword-violet.png", "glow-red.png", "glow-violet.png")]
+datas += [(os.path.join(ROOT, "assets", "fonts"), "assets/fonts"), (os.path.join(ROOT, "assets", "sounds"), "assets/sounds")]
+datas += collect_data_files("faster_whisper")
+more, binaries, hidden = collect_all("onnx_asr")
+
+a = Analysis([os.path.join(ROOT, "desktop.py")], pathex=[ROOT], datas=datas + more, binaries=binaries, hiddenimports=hidden,
+             excludes=["tkinter", "matplotlib", "gi", "PIL", "IPython", "pytest", "torch", "scipy", "pandas"])
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="VoiceTools", console=False, upx=False,
+          icon=os.path.join(ROOT, "assets", "icon.png") if sys.platform in ("win32", "darwin") else None)
+folder = COLLECT(exe, a.binaries, a.datas, name="VoiceTools", upx=False)
+if sys.platform == "darwin":
+    BUNDLE(folder, name="Voice Tools.app", icon=os.path.join(ROOT, "assets", "icon.png"),
+           bundle_identifier="com.losspectre.voicetools", version=VERSION,
+           info_plist={"LSUIElement": True,  # lives in the menu bar, not in the Dock
+                       "LSMinimumSystemVersion": "13.0", "NSHighResolutionCapable": True,
+                       "NSMicrophoneUsageDescription": "Voice Tools writes down what you say. Your voice never leaves this Mac."})

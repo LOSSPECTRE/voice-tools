@@ -21,22 +21,17 @@ import ctypes
 import fcntl
 import glob
 import html
-import http.client
-import json
 import logging
 import logging.handlers
 import math
-import random
 import re
 import select
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
 import unicodedata
-import urllib.parse
 
 import numpy as np
 import cairo
@@ -50,10 +45,12 @@ gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import GdkPixbuf, GLib, Gdk, Gtk, Pango, PangoCairo  # noqa: E402
 
-import pictures  # noqa: E402
-import rush  # the AI's name and the little box that stands on the sword
+import pictures  # noqa: E402,F401  (the tests replace its find())
+import rush  # noqa: E402
+from core import (DATA, DEFAULTS, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber,  # noqa: E402,F401
+                  clean_prompt, load_config, log, log_audio_stats, md_to_plain, save_wav)
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease  # noqa: E402,F401
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def add_font(path):
@@ -68,94 +65,10 @@ def add_font(path):
 
 add_font(os.path.join(HERE, "assets", "fonts", "PirataOne-Regular.ttf"))
 VIRTUAL_KEYBOARD_NAME = "voice-tools virtual keyboard"
-SAMPLE_RATE = 16000
-
-DEFAULTS = {
-    # Key(s) to hold while speaking: "ctrl+alt", "fn", "rightctrl", "f9", ...
-    # (run ./find-key.py to see what a key is called and whether Linux can see it)
-    "hotkey": "ctrl+alt",
-    # "parakeet": NVIDIA Parakeet, English only, most accurate and fastest here (uses ~1 GB RAM)
-    # "whisper": OpenAI Whisper, uses "model" and "language" below (~300 MB RAM)
-    "engine": "parakeet",
-    # Whisper size: tiny = fastest, base = balanced, small = more accurate but about 3x slower here
-    "model": "base",
-    # Whisper language: "en" for English; null lets Whisper guess the language each time
-    "language": "en",
-    "beam_size": 5,
-    # The hotkey must be held on its own this long before the microphone switches on,
-    # so shortcuts that start with the same key (Ctrl+C, Ctrl+S, ...) never trigger it
-    "start_delay_seconds": 0.35,
-    # Recordings shorter than this (after the delay above) are ignored
-    "min_hold_seconds": 0.25,
-    # Keep recording this long after the keys are let go, so the last word is not cut
-    "tail_seconds": 0.2,
-    # Add a space after the text so the next dictation does not run into it
-    "trailing_space": True,
-    # Drop the full stop Whisper puts at the end ("?" and "!" are kept)
-    "remove_final_period": True,
-    # Pause between simulated key presses; raise it if an app drops letters
-    "key_delay_ms": 3,
-    # Keep a copy of the latest dictation in last-recording.wav (for fixing accuracy problems)
-    "save_last_recording": False,
-
-    # How the listening box looks: "sword" or "pill"
-    "listening_style": "sword",
-    # Sound effects of the sword and the answer box: 0 (off) to 1 (loudest)
-    "sound_volume": 0.9,
-    # A see-through wave of light over the whole screen when the halves meet
-    "screen_wave": True,
-
-    # AI mode: hold these keys instead and ask a question out loud. A local AI model
-    # in Ollama answers it in a small box on screen. "" turns the mode off.
-    "prompt_hotkey": "leftctrl+rightctrl",
-    # "answer": show the AI's answer in the box. "type": rewrite what you said as a
-    # clear prompt for an AI and type it into the text box instead (the old behaviour).
-    "prompt_action": "answer",
-    "prompt_model": "gemma4:e2b-it-qat",
-    "answer_instructions": (
-        "You are a helpful assistant. The user asked this out loud and speech recognition wrote it "
-        "down, so it may contain small mistakes: answer what they most likely meant. Start with the "
-        "direct answer, then give only the most useful details. Keep it short, about 120 words at "
-        "most, unless they ask for more. You may use short bullet lists, **bold** for key words "
-        "and `code` for commands."),
-    # Where the answer box opens: "center", or its top-right corner in pixels from the right edge
-    # and the top of the screen, e.g. {"right": 143, "top": 452}. It grows downwards.
-    "answer_box_position": "center",
-    # "Show me a picture of ..." fetches one from Wikipedia or Openverse and shows it in the box.
-    # This is the only thing that uses the internet: what you want to see is sent to them.
-    "web_pictures": False,
-    # Used by "type": how to rewrite what you said
-    "prompt_instructions": (
-        "Rewrite the user's voice dictation as a clear prompt for an AI assistant. Keep every request, "
-        "detail, name and number. Remove filler words and repetition; fix grammar and speech-recognition "
-        "errors. Do not add anything new. Do not answer or carry out the request. Write in the first "
-        "person, as the user. Output only the rewritten prompt, as one plain paragraph."),
-    "ollama_url": "http://localhost:11434",
-    # How long Ollama keeps the model in memory after use (it needs about 3 GB)
-    "prompt_keep_alive": "5m",
-    # "type" gives up after this long and types what you said
-    "prompt_timeout_seconds": 90,
-}
 
 CTRL = {E.KEY_LEFTCTRL, E.KEY_RIGHTCTRL}
 ALT = {E.KEY_LEFTALT, E.KEY_RIGHTALT}
 MODIFIERS = CTRL | ALT | {E.KEY_LEFTSHIFT, E.KEY_RIGHTSHIFT, E.KEY_LEFTMETA, E.KEY_RIGHTMETA}
-
-log = logging.getLogger("dictate")
-
-
-def load_config():
-    cfg = dict(DEFAULTS)
-    path = os.path.join(HERE, "config.json")
-    try:
-        with open(path) as f:
-            cfg.update(json.load(f))
-    except FileNotFoundError:
-        with open(path, "w") as f:
-            json.dump(DEFAULTS, f, indent=2)
-    except (OSError, ValueError) as err:
-        log.warning("config.json ignored: %s", err)
-    return cfg
 
 
 # --------------------------------------------------------------------------- audio
@@ -205,268 +118,6 @@ class Recorder:
         raw = b"".join(self.chunks)
         raw = raw[: len(raw) // 2 * 2]
         return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
-
-
-def log_audio_stats(audio):
-    if not audio.size:
-        return
-    a = audio - float(audio.mean())
-    db = lambda x: 20 * np.log10(max(float(x), 1e-6))  # noqa: E731
-    log.info("level: peak %.0f dB, average %.0f dB, clipped %.1f%%",
-             db(np.abs(a).max()), db(np.sqrt(np.mean(a * a))), 100 * float(np.mean(np.abs(audio) > 0.99)))
-
-
-def save_wav(path, audio):
-    import wave
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SAMPLE_RATE)
-        w.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
-
-
-HALLUCINATIONS = {"thank you", "thanks for watching", "thank you for watching", "you", "bye",
-                  "subtitles by the amaraorg community", "thank you very much"}
-
-
-PARAKEET_DIR = os.path.join(HERE, "models", "parakeet-tdt-0.6b-v2-int8")
-
-
-class Transcriber:
-    """Speech to text with NVIDIA Parakeet (English, most accurate) or Whisper."""
-
-    def __init__(self, cfg):
-        self.cfg = cfg
-        self.engine = None
-        self.model = None
-        self.ready = threading.Event()
-
-    def load(self):
-        t = time.time()
-        try:
-            if self.cfg["engine"] == "parakeet":
-                try:
-                    self._load_parakeet()
-                except Exception:
-                    log.exception("could not load Parakeet; using Whisper instead")
-            if self.model is None:
-                self._load_whisper()
-            # First run allocates buffers; do it now rather than on the first dictation.
-            self._recognize((np.random.randn(SAMPLE_RATE) * 0.01).astype(np.float32), warmup=True)
-            log.info("%s ready in %.1fs", self.engine, time.time() - t)
-        except Exception:
-            log.exception("could not load a speech model")
-            self.model = None
-        finally:
-            self.ready.set()
-
-    def _load_parakeet(self):
-        import onnx_asr
-        self.model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", PARAKEET_DIR, quantization="int8")
-        self.engine = "parakeet"
-
-    def _load_whisper(self):
-        from faster_whisper import WhisperModel
-        opts = dict(device="cpu", compute_type="int8", cpu_threads=min(4, os.cpu_count() or 4))
-        try:  # use the downloaded copy; only go online the first time a model is used
-            self.model = WhisperModel(self.cfg["model"], local_files_only=True, **opts)
-        except Exception:
-            log.info("downloading speech model %r (one time)", self.cfg["model"])
-            self.model = WhisperModel(self.cfg["model"], **opts)
-        self.engine = "whisper " + self.cfg["model"]
-
-    def _recognize(self, audio, warmup=False):
-        if self.engine == "parakeet":
-            if warmup:
-                return self.model.recognize(audio, sample_rate=SAMPLE_RATE)
-            from faster_whisper.vad import VadOptions, get_speech_timestamps
-            spans = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=500, speech_pad_ms=300,
-                                                            max_speech_duration_s=20))
-            log.info("speech found: %.1fs of %.1fs",
-                     sum(s["end"] - s["start"] for s in spans) / SAMPLE_RATE, audio.size / SAMPLE_RATE)
-            if not spans:
-                return ""
-            if audio.size <= 25 * SAMPLE_RATE:
-                pieces = [audio]
-            else:  # Parakeet works on up to ~25 s at a time: split long dictations at pauses
-                pieces, start, end = [], spans[0]["start"], spans[0]["end"]
-                for s in spans[1:]:
-                    if s["end"] - start > 20 * SAMPLE_RATE:
-                        pieces.append(audio[start:end])
-                        start = s["start"]
-                    end = s["end"]
-                pieces.append(audio[start:end])
-            return " ".join(self.model.recognize(p, sample_rate=SAMPLE_RATE).strip() for p in pieces)
-
-        segments, info = self.model.transcribe(
-            audio, language=self.cfg["language"] if not warmup else "en",
-            beam_size=self.cfg["beam_size"] if not warmup else 1,
-            vad_filter=not warmup, vad_parameters={"min_silence_duration_ms": 500},
-            condition_on_previous_text=False, without_timestamps=True)
-        parts = [s.text for s in segments if not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0)]
-        if not warmup:
-            log.info("speech found: %.1fs of %.1fs", info.duration_after_vad, info.duration)
-        return "".join(parts)
-
-    def transcribe(self, audio):
-        if audio.size < SAMPLE_RATE * 0.2:
-            return ""
-        audio = audio - float(audio.mean())
-        peak = float(np.abs(audio).max())
-        if peak < 0.003:  # nothing but silence
-            return ""
-        if peak < 0.5:  # quiet microphone: bring it up, at most 10x
-            audio = audio * min(10.0, 0.5 / peak)
-        self.ready.wait()
-        if self.model is None:
-            raise RuntimeError("speech model failed to load")
-        text = re.sub(r"\s+", " ", self._recognize(audio)).strip()
-        if re.sub(r"[^a-z ]", "", text.lower()).strip() in HALLUCINATIONS and audio.size < SAMPLE_RATE * 3:
-            return ""
-        return text
-
-
-# --------------------------------------------------------------------------- AI mode
-
-class Stream:
-    """Lets another thread stop a request to Ollama at once (closing the box stops the AI)."""
-
-    def __init__(self):
-        self.cancelled = False
-        self.conn = None
-
-    def cancel(self):
-        self.cancelled = True
-        sock = getattr(self.conn, "sock", None)
-        if sock is not None:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)  # wakes the thread waiting for the next word
-            except OSError:
-                pass
-
-
-class Ollama:
-    """A local AI model run by Ollama (free, offline): answers questions, rewrites prompts."""
-
-    def __init__(self, cfg):
-        self.cfg = cfg
-        url = urllib.parse.urlsplit(cfg["ollama_url"])
-        self.host, self.port = url.hostname or "localhost", url.port or 11434
-        self.model = cfg["prompt_model"]
-
-    def _call(self, method, path, body=None, timeout=10):
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
-        try:
-            conn.request(method, path, None if body is None else json.dumps(body),
-                         {"Content-Type": "application/json"})
-            r = conn.getresponse()
-            data = r.read()
-            if r.status != 200:
-                raise RuntimeError(f"Ollama answered HTTP {r.status}")
-            return json.loads(data or b"{}")
-        finally:
-            conn.close()
-
-    def preload(self):
-        """Load the model while the user is still speaking, so the answer starts sooner."""
-        try:
-            self._call("POST", "/api/generate", {"model": self.model,
-                                                 "keep_alive": self.cfg["prompt_keep_alive"]}, 120)
-        except Exception as err:
-            log.warning("could not preload %s: %s", self.model, err)
-
-    def is_loaded(self):
-        try:
-            return any(self.model in (m.get("name"), m.get("model"))
-                       for m in self._call("GET", "/api/ps", timeout=3).get("models", []))
-        except Exception:
-            return False
-
-    def chat(self, messages, options, on_text=None, stream=None):
-        """Streams the model's reply. on_text(text_so_far) is called as words arrive.
-        Returns the whole reply, or None if the stream was cancelled."""
-        stream = stream or Stream()
-        body = {"model": self.model, "stream": True, "think": False,
-                "keep_alive": self.cfg["prompt_keep_alive"], "messages": messages, "options": options}
-        conn = stream.conn = http.client.HTTPConnection(self.host, self.port, timeout=180)
-        parts = []
-        try:
-            conn.request("POST", "/api/chat", json.dumps(body), {"Content-Type": "application/json"})
-            if stream.cancelled:
-                return None
-            r = conn.getresponse()
-            if r.status != 200:
-                raise RuntimeError(f"Ollama answered HTTP {r.status}: {r.read(300).decode(errors='replace')}")
-            for line in r:
-                if stream.cancelled:
-                    return None
-                if not line.strip():
-                    continue
-                msg = json.loads(line)
-                if msg.get("error"):
-                    raise RuntimeError(msg["error"])
-                piece = msg.get("message", {}).get("content", "")
-                if piece:
-                    parts.append(piece)
-                    if on_text:
-                        on_text("".join(parts))
-                if msg.get("done"):
-                    break
-        except (OSError, http.client.HTTPException, ValueError):
-            if stream.cancelled:
-                return None
-            raise
-        finally:
-            conn.close()
-        return None if stream.cancelled else "".join(parts)
-
-    PICTURE = re.compile(r"^[\s*`]*PICTURE:\s*([^\n]{2,80})", re.M)  # the AI asks for a picture, see answer()
-
-    def answer(self, question, on_text, stream, history=()):
-        """history: the chat so far, as messages, oldest first."""
-        system = f"Your name is {rush.NAME}. " + self.cfg["answer_instructions"] + time.strftime(" Today is %A, %-d %B %Y.")
-        if self.cfg["web_pictures"]:
-            system += (" This app can show pictures, so never say that you can't. Only when the user asks to see "
-                       "something, reply with just PICTURE: and its full name, for example PICTURE: Eiffel Tower. "
-                       "Answer every other question in words.")
-        return self.chat([{"role": "system", "content": system}, *history, {"role": "user", "content": question}],
-                         {"temperature": 0.3, "num_ctx": 2048, "num_predict": 700}, on_text, stream)
-
-    def rewrite(self, text, progress):
-        """Returns the prompt; progress(words_so_far) is called while the model writes."""
-        t = time.time()
-        stream = Stream()
-        timer = threading.Timer(self.cfg["prompt_timeout_seconds"], stream.cancel)
-        timer.start()
-        try:
-            out = self.chat([{"role": "system", "content": self.cfg["prompt_instructions"]},
-                             {"role": "user", "content": f"<dictation>{text}</dictation>"}],
-                            {"temperature": 0.2, "num_ctx": 2048, "num_predict": 600},
-                            lambda s: progress(len(s.split())), stream)
-        finally:
-            timer.cancel()
-        if out is None:
-            raise TimeoutError("the AI model took too long")
-        log.info("prompt written in %.1fs (%d -> %d words)", time.time() - t, len(text.split()), len(out.split()))
-        return clean_prompt(out)
-
-
-def clean_prompt(s):
-    """Model output -> one line of plain text (typing a line break could send a chat message)."""
-    s = re.sub(r"</?dictation>", "", s).strip()
-    if len(s) >= 2 and s[0] in "\"'\u201c" and s[-1] in "\"'\u201d":
-        s = s[1:-1].strip()  # the whole answer in quotes
-    lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
-    if len(lines) > 1 and re.match(r"(?i)(here|sure|okay|certainly)\b.*:$", lines[0]):
-        lines = lines[1:]  # "Here is the rewritten prompt:"
-    out = []
-    for ln in lines:
-        ln = re.sub(r"^(#+|[-*\u2022]|\d+[.)])\s+", "", ln)  # headings, bullets, numbered lists
-        ln = ln.replace("**", "").replace("__", "")
-        if ln and ln[-1] not in ".?!:;,":
-            ln += "."
-        out.append(ln)
-    return " ".join(out).strip()
 
 
 # --------------------------------------------------------------------------- typing
@@ -757,16 +408,6 @@ class Hotkey(threading.Thread):
 # --------------------------------------------------------------------------- colours
 
 # Shared by the pill and the answer box: neutral dark surfaces, violet only as the accent.
-SURFACE_RGB = (0.110, 0.106, 0.133)  # #1C1B22
-AMBER_RGB = (0.98, 0.75, 0.36)       # problems
-
-
-def ease(x):
-    """0..1 -> 0..1, gentle at the start and at the end."""
-    x = min(1.0, max(0.0, x))
-    return x * x * (3 - 2 * x)
-
-
 def animations_on():
     """Follows the desktop's own setting (Settings > Accessibility > Reduce Animation)."""
     settings = Gtk.Settings.get_default()
@@ -775,12 +416,9 @@ def animations_on():
 
 # --------------------------------------------------------------------------- sound and light
 
-class ScreenWave(Gtk.Window):
+class ScreenWave(WaveArt, Gtk.Window):
     """A see-through wave of coloured light that spreads over the whole screen. Clicks pass
     through it. It is computed at a quarter of the size and enlarged, which is soft and fast."""
-
-    SMALL = 4
-    TIME = 1.0  # seconds to cross the screen
 
     def __init__(self):
         super().__init__(type=Gtk.WindowType.POPUP)  # never takes keyboard focus
@@ -800,12 +438,7 @@ class ScreenWave(Gtk.Window):
             return
         display = Gdk.Display.get_default()
         area = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
-        self.w, self.h = math.ceil(area.width / self.SMALL), math.ceil(area.height / self.SMALL)
-        down, across = np.ogrid[:self.h, :self.w]
-        cx, cy = (x - area.x) / self.SMALL, (y - area.y) / self.SMALL
-        self.far = np.sqrt((across - cx) ** 2 + (down - cy) ** 2).astype(np.float32) * self.SMALL
-        self.reach = float(self.far.max()) + 60
-        self.colour = colour
+        self.spread(x - area.x, y - area.y, area.width, area.height, colour)
         self.t0 = time.time()
         self.resize(area.width, area.height)
         self.set_size_request(area.width, area.height)
@@ -822,22 +455,6 @@ class ScreenWave(Gtk.Window):
         self.far = None
         self.hide()
         return False
-
-    def picture(self, x):
-        """The wave when it has done x (0..1) of its way, as a small cairo picture."""
-        front = self.reach * (1 - (1 - x) ** 1.6)
-        d = self.far - front  # below 0: the wave has already passed here
-        light = 0.50 * np.exp(-(d / np.where(d > 0, 20, 34)) ** 2)        # the crest
-        light += np.where(d < 0, 0.24 * np.exp(np.minimum(d, 0) / 210), 0)  # the glow it leaves behind
-        light += 0.16 * np.exp(-((d + 150) / 30) ** 2)                    # a smaller second ring
-        light *= min(1.0, x * 12) * (1 - x) ** 0.8
-        light += 0.07 * math.exp(-7 * x)                                  # the whole screen, for a blink
-        r, g, b = self.colour
-        pixels = np.empty((self.h, self.w, 4), np.uint8)  # blue, green, red, alpha; times alpha
-        for i, c in enumerate((b, g, r, 1)):
-            pixels[..., i] = light * (255 * c)
-        self.pixels = pixels  # cairo uses this memory: keep it alive
-        return cairo.ImageSurface.create_for_data(pixels, cairo.FORMAT_ARGB32, self.w, self.h)
 
     def _draw(self, _w, cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
@@ -1107,97 +724,32 @@ class Popup(Gtk.Window):
         return False
 
 
-class SwordPopup(Popup):
+class SwordPopup(SwordArt, Popup):
     """The listening box as a sword. Its two halves fly together like magnets when it appears and
     part when it goes; energy winds around the blade and surges with the voice. Red for dictation,
-    violet for asking the AI. Everything that is not drawing is inherited from Popup."""
+    violet for asking the AI. The sword is SwordArt's, the window Popup's."""
 
-    SW, SH = 678, 192                 # the sword on screen (assets/make_sword.py makes it twice as big)
-    W, H = SW + 192, SH + 24
-    OX, OY = 96, 18                   # where the sword sits in the window
-    AXIS = OY + 93                    # the middle line of the blade
-    TIP, GUARD = OX + 32, OX + 458    # where the blade starts and ends
-    CUT = OX + 335
-    GEMS = ((OX + 491, 30), (OX + 615, 17))  # x and glow size of the two gems
     FONT = Pango.FontDescription("Pirata One, Ubuntu Sans, Sans 13")
-    WORDS_END, WORDS_MAX = OX + 437, 350  # the words on the blade: how far right they go, and their room
-    SPLIT = 92                        # how far each half starts from its place
-    JOIN = 0.5                        # seconds for the halves to snap together
-    FADE = 0.36
-    COLOURS = {"red": ((1, 0.10, 0.16), (1, 0.62, 0.58)), "violet": ((0.55, 0.30, 1), (0.85, 0.76, 1))}
-
+    WORDS_END, WORDS_MAX = SwordArt.OX + 437, 350  # the words on the blade: how far right they go, and their room
     effects = None  # set by App
 
     def __init__(self, recorder):
         self.art = {name: self._load(name) for name in self.COLOURS}  # first: raises if files are missing
         super().__init__(recorder)
-        self.join_t0 = 0.0
-        self.join_from = self.gap = 0.0
-        self.hit_at = None            # when the halves met
-        self.power = 0.0              # 0..1, how strongly the energy surges
-        self.flow = 0.0               # how far the energy has travelled
-        self.bits = []                # sparks and embers: [x, y, vx, vy, age, life, size]
-        self.bolts, self.bolts_at = [], 0.0
-
-    # ----- pictures
-
-    @classmethod
-    def _cut_path(self, cr, left):
-        """Outline of everything left (or right) of the jagged cut, in window coordinates."""
-        edge = [(9, 0), (9, self.AXIS - 18), (-5, self.AXIS - 8), (5, self.AXIS - 2),
-                (-8, self.AXIS + 6), (3, self.AXIS + 11), (-6, self.AXIS + 20), (-6, self.H)]
-        side = 0 if left else self.W
-        cr.move_to(side, 0)
-        for x, y in edge:
-            cr.line_to(self.CUT + x, y)
-        cr.line_to(side, self.H)
-        cr.close_path()
-
-    @classmethod
-    def _load(self, name, size=1.0):
-        """The sword and its glow, size times as big as in the window: {"sword": (whole, left half, right half), "glow": ...}"""
-        art = {}
-        for kind in ("sword", "glow"):
-            png = cairo.ImageSurface.create_from_png(os.path.join(HERE, "assets", f"{kind}-{name}.png"))
-            surfaces = []
-            for part in ("whole", "left", "right"):
-                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, math.ceil(self.W * size), math.ceil(self.H * size))
-                cr = cairo.Context(surf)
-                cr.scale(size, size)
-                if part != "whole":
-                    self._cut_path(cr, part == "left")
-                    cr.clip()
-                cr.translate(self.OX, self.OY)
-                cr.scale(self.SW / png.get_width(), self.SH / png.get_height())
-                cr.set_source_surface(png, 0, 0)
-                cr.get_source().set_filter(cairo.FILTER_BEST)
-                cr.paint()
-                surfaces.append(surf)
-            art[kind] = surfaces
-        return art
+        self.reset()
 
     # ----- state
 
     def show_state(self, mode, text, hide_after=None, accent=None):
         if self.closing or not self.get_visible():
-            self.join_from = max(self.gap, 24) if self.closing else self.SPLIT
-            self.join_t0, self.hit_at = time.time(), None
-            if not self.closing:
-                self.bits, self.power = [], 0.0
-            if not animations_on():
-                self.join_from, self.hit_at = 0, 0.0
-            elif self.effects:
-                self.effects.play("sword-join")  # its blow comes when the halves meet
+            self.start_join()
         if accent is None and self.mode != "idle" and mode != "listening":
             accent = self.accent  # "Transcribing…" keeps the colour of what it belongs to
         return super().show_state(mode, text, hide_after, accent)
 
     def hide_popup(self):
-        if self.effects and self.get_visible() and not self.closing:
-            if self.hit_at is None:
-                self.effects.stop()  # gone before the halves met
-            else:
-                self.effects.play("sword-part")
+        if self.get_visible() and not self.closing:
+            self.part_sound()
         return super().hide_popup()
 
     def set_text(self, text):
@@ -1219,182 +771,24 @@ class SwordPopup(Popup):
         now, before = time.time(), self.last_tick
         if not super()._tick():
             return False
-        dt = min(0.1, now - before)
-        if self.closing:
-            self.gap = max(self.gap, self.SPLIT * 0.8 * (1 - self.vis) ** 1.6)
-        elif self.hit_at is None:
-            x = (now - self.join_t0) / self.JOIN
-            self.gap = self.join_from * (1 - x ** 3)  # slow at first, then pulled in hard
-            if x >= 1:
-                self.gap, self.hit_at = 0.0, now
-                self.power = 1.0
-                if self.effects:
-                    x0, y0 = self.get_position()
-                    violet = self.accent == self.VIOLET
-                    self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.COLOURS["violet" if violet else "red"][0])
-                for _ in range(26):
-                    angle, speed = random.uniform(0, 2 * math.pi), random.uniform(60, 260)
-                    self.bits.append([self.CUT, self.AXIS, speed * math.cos(angle), speed * math.sin(angle) * 0.7,
-                                      0.0, random.uniform(0.25, 0.6), random.uniform(1, 2.2)])
-        voice = min(1.0, self.recorder.level)
-        want = {"listening": 0.28 + 0.72 * voice, "working": 0.6}.get(self.mode, 0.15)
-        self.power += (want - self.power) * min(1.0, dt * (14 if want > self.power else 4))
-        self.flow += dt * (3 + 7 * self.power)
-        # Embers rise from the blade
-        if self.hit_at and not self.closing and len(self.bits) < 40 and random.random() < dt * 34 * self.power:
-            self.bits.append([random.uniform(self.TIP + 20, self.GEMS[0][0]), self.AXIS + random.uniform(-12, 4),
-                              random.uniform(-14, 14), random.uniform(-52, -22), 0.0,
-                              random.uniform(0.5, 1.1), random.uniform(0.8, 1.7)])
-        for b in self.bits:
-            b[0] += b[2] * dt
-            b[1] += b[3] * dt
-            b[4] += dt
-        self.bits = [b for b in self.bits if b[4] < b[5]]
-        # Lightning: new shapes many times a second
-        if now - self.bolts_at > 0.07:
-            self.bolts_at = now
-            self.bolts = []
-            if self.hit_at and animations_on():
-                for _ in range(3):
-                    if random.random() < self.power * 0.8:
-                        x = random.uniform(self.TIP + 10, self.GUARD - 90)
-                        self.bolts.append(self._bolt(x, self.AXIS + random.choice((-11, 11)),
-                                                     x + random.uniform(45, 100),
-                                                     self.AXIS + random.choice((-1, 1)) * random.uniform(14, 34)))
-            elif self.gap > 3:  # the halves reach for each other
-                for _ in range(2):
-                    self.bolts.append(self._bolt(self.CUT - self.gap, self.AXIS + random.uniform(-9, 9),
-                                                 self.CUT + self.gap, self.AXIS + random.uniform(-9, 9)))
+        self.advance(now, min(0.1, now - before))
         return True
 
     @staticmethod
-    def _bolt(x1, y1, x2, y2, steps=7):
-        points = [(x1, y1)]
-        for i in range(1, steps):
-            points.append((x1 + (x2 - x1) * i / steps + random.uniform(-4, 4),
-                           y1 + (y2 - y1) * i / steps + random.uniform(-8, 8)))
-        return points + [(x2, y2)]
+    def animated():
+        return animations_on()
 
-    # ----- drawing
-
-    @staticmethod
-    def _glow_line(cr, points, colour, core, alpha, width):
-        """A line of light: wide and faint, then thin and bright."""
-        cr.move_to(*points[0])
-        for p in points[1:]:
-            cr.line_to(*p)
-        for w, a, c in ((width * 4.5, 0.16, colour), (width * 2, 0.42, colour), (width * 0.8, 0.95, core)):
-            cr.set_line_width(w)
-            cr.set_source_rgba(*c, a * alpha)
-            cr.stroke_preserve()
-        cr.new_path()
-
-    @staticmethod
-    def _light(cr, x, y, r, colour, alpha):
-        g = cairo.RadialGradient(x, y, 0, x, y, r)
-        g.add_color_stop_rgba(0, *colour, alpha)
-        g.add_color_stop_rgba(1, *colour, 0)
-        cr.set_source(g)
-        cr.arc(x, y, r, 0, 2 * math.pi)
-        cr.fill()
-
-    def _strands(self, cr, front, colour, core):
-        """Energy winding around the blade: the parts in front of it, or the parts behind it."""
-        reach = self.GUARD + 10 - self.TIP
-        for k in range(3):
-            run = []
-            for i in range(0, 73):
-                u = i / 72
-                turn = u * (15, 10.5, 19)[k] + self.flow * (1, 0.8, 1.25)[k] + k * 2.1
-                # -0.15: both sides overlap a little, so no gap shows where they meet
-                if math.cos(turn) * (1 if front else -1) > -0.15:
-                    size = (13 + 15 * self.power) * math.sin(math.pi * min(1, u * 1.15 + 0.03)) ** 0.6 \
-                        if u * 1.15 + 0.03 < 1 else 0
-                    size *= 0.72 + 0.28 * math.sin(self.flow * 0.9 + u * 8 + k * 2)
-                    run.append((self.TIP + reach * u, self.AXIS + size * math.sin(turn)))
-                elif run:
-                    self._strand(cr, run, colour, core)
-                    run = []
-            self._strand(cr, run, colour, core)
-
-    def _strand(self, cr, run, colour, core):
-        if len(run) > 1:
-            self._glow_line(cr, run, colour, core, 0.25 + 0.7 * self.power, 1.5)
-
-    def _halves(self, cr, kind, alpha):
-        whole, left, right = self.art[self.hue][kind]
-        for surf, dx in (((whole, 0),) if self.gap < 0.5 else ((left, -self.gap), (right, self.gap))):
-            cr.set_source_surface(surf, dx, 0)
-            cr.paint_with_alpha(min(1.0, alpha))
+    def on_hit(self):
+        if self.effects:
+            x0, y0 = self.get_position()
+            violet = self.accent == self.VIOLET
+            self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.COLOURS["violet" if violet else "red"][0])
 
     def _draw(self, _w, cr):
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.set_source_rgba(0, 0, 0, 0)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-        now = time.time()
-        self.hue = "violet" if self.accent == self.VIOLET else "red"
-        colour, core = self.COLOURS[self.hue]
-        joined = self.gap < 0.5
-        since = now - self.hit_at if self.hit_at else 9.0
-        flash = math.exp(-6 * since)
-        cr.push_group()
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.save()
-        if since < 0.4:  # the blow of the halves meeting
-            cr.translate(3 * flash * math.sin(since * 70), 2 * flash * math.cos(since * 55))
-
-        self._halves(cr, "glow", 0.3 + 0.55 * self.power + 0.1 * math.sin(now * 3) + 0.4 * flash)
-        if joined:
-            self._strands(cr, False, colour, core)
-        self._halves(cr, "sword", 1)
-        if joined:
-            sword = self.art[self.hue]["sword"][0]
-            # A wave of light runs from the gem to the tip, on the sword only
-            x = self.GUARD + 60 - (self.flow * 0.11 % 1) * (self.GUARD + 120 - self.TIP)
-            g = cairo.LinearGradient(x - 55, 0, x + 55, 0)
-            g.add_color_stop_rgba(0, *colour, 0)
-            g.add_color_stop_rgba(0.4, *core, 0.25 + 0.5 * self.power)
-            g.add_color_stop_rgba(1, *colour, 0)
-            cr.set_source(g)
-            cr.mask_surface(sword, 0, 0)
-            self._strands(cr, True, colour, core)
-        beat = 0.5 + 0.5 * math.sin(now * 4.5)
-        for x, r in self.GEMS:
-            self._light(cr, x + self.gap, self.AXIS, r * (0.8 + 0.5 * self.power), core,
-                        0.2 + 0.2 * beat + 0.4 * self.power)
-        if not joined:  # the broken ends glow
-            for side in (-1, 1):
-                self._light(cr, self.CUT + side * self.gap, self.AXIS, 26, colour, 0.75)
-        for bolt in self.bolts:
-            self._glow_line(cr, bolt, colour, core, 0.85, 1.1)
-        if since < 0.6:
-            self._light(cr, self.CUT, self.AXIS, 30 + 90 * ease(since / 0.4), core, 0.95 * flash)
-            cr.save()  # a ring of force
-            cr.translate(self.CUT, self.AXIS)
-            cr.scale(1, 0.55)
-            cr.arc(0, 0, 14 + 210 * since, 0, 2 * math.pi)
-            cr.restore()
-            cr.set_line_width(2)
-            cr.set_source_rgba(*colour, 0.8 * flash)
-            cr.stroke()
-        if self.mode == "error":  # only problems need words; the sword itself shows the rest
-            self._engrave(cr, colour, core)
-        for x, y, _vx, _vy, age, life, size in self.bits:
-            left = 1 - age / life
-            cr.set_source_rgba(*colour, 0.35 * left)
-            cr.arc(x, y, size * 2.2, 0, 2 * math.pi)
-            cr.fill()
-            cr.set_source_rgba(*core, left)
-            cr.arc(x, y, size * 0.9, 0, 2 * math.pi)
-            cr.fill()
-        cr.restore()
-        cr.pop_group_to_source()
-        cr.paint_with_alpha(ease(self.vis))
+        self.paint(cr)
         return False
 
-    def _engrave(self, cr, colour, core):
+    def engrave(self, cr, colour, core):
         """The words, glowing on the blade. While the sword is in two, so are they."""
         t = time.time() - self.t0
         shown = ease(t / 0.32) if animations_on() else 1
@@ -1600,18 +994,6 @@ def valid_markup(markup):
         return False
 
 
-def md_to_plain(text):
-    """The answer as plain text, for the copy button."""
-    out = []
-    for line in text.strip().splitlines():
-        if re.match(r"\s*```", line):
-            continue
-        line = re.sub(r"^(\s*)[-*+]\s+", "\\1\u2022 ", line)
-        line = re.sub(r"^#{1,6}\s+", "", line)
-        out.append(line.replace("**", "").replace("__", "").replace("`", ""))
-    return "\n".join(out)
-
-
 class MarkdownView:
     """Shows Markdown in a Gtk.TextView while it streams in. Finished lines are added once;
     only the line still being written is drawn again, so the view does not jump or flicker."""
@@ -1699,53 +1081,9 @@ class MarkdownView:
                 self._insert(kind, prefix, body, self.want_gap)
 
 
-def diamond(cr, x, y, rx, ry):
-    cr.move_to(x, y - ry)
-    cr.line_to(x + rx, y)
-    cr.line_to(x, y + ry)
-    cr.line_to(x - rx, y)
-    cr.close_path()
-
-
-def draw_gem(cr, cx, cy, r, glow=0.0, room=None):
-    """The AI mark: a cut violet gem in a steel setting, like the one in the sword.
-    glow (0..1) adds a soft halo that fits within room (the radius available)."""
-    if glow > 0:
-        SwordPopup._light(cr, cx, cy, room or r * 1.6, (0.55, 0.30, 1), 0.7 * glow)
-    w = r * 0.74
-    diamond(cr, cx, cy, w * 1.32, r * 1.26)
-    steel = cairo.LinearGradient(cx - r, cy - r, cx + r, cy + r)
-    steel.add_color_stop_rgb(0, 0.80, 0.78, 0.86)
-    steel.add_color_stop_rgb(0.5, 0.30, 0.28, 0.36)
-    steel.add_color_stop_rgb(1, 0.56, 0.54, 0.64)
-    cr.set_source(steel)
-    cr.fill()
-    facets = (((0, -r), (w, 0), (0.60, 0.36, 1.0)), ((w, 0), (0, r), (0.33, 0.13, 0.72)),
-              ((0, r), (-w, 0), (0.44, 0.20, 0.88)), ((-w, 0), (0, -r), (0.80, 0.66, 1.0)))
-    for (x1, y1), (x2, y2), colour in facets:
-        cr.move_to(cx, cy)
-        cr.line_to(cx + x1, cy + y1)
-        cr.line_to(cx + x2, cy + y2)
-        cr.close_path()
-        cr.set_source_rgb(*colour)
-        cr.fill()
-    diamond(cr, cx, cy, w * 0.42, r * 0.42)
-    cr.set_source_rgba(0.93, 0.87, 1, 0.75 + 0.25 * glow)
-    cr.fill()
-
-
-class AnswerCard(Gtk.Window):
+class AnswerCard(CardArt, Chat, Gtk.Window):
     """A dark steel box with the violet sword on its top edge; it shows the AI's answer as it is
     written. It never takes the keyboard focus by itself, so typing carries on where it was."""
-
-    WIDTH = 540  # the card, without its shadow
-    PAD = 16     # see-through room around the card for the shadow
-    LIFT = 56    # more of it above, for the sword that sticks out and Rush, who stands on it
-    RUSH_X = -76  # where he stands, from the middle of the box: on the blade, left of the cut
-    BLADE = 0.56  # size of the sword compared with the listening box
-    SIDE = 58    # more room left and right, for the halves when they are apart
-    APART = 34   # how far each half is from its place while the AI thinks
-    JOIN = 0.5   # seconds for the halves to snap together
 
     effects = None  # set by App
 
@@ -2122,24 +1460,6 @@ class AnswerCard(Gtk.Window):
 
     # ----- the chat
 
-    def _remember(self, text, picture=None, pixbuf=None):
-        """Keep this question and its answer, for the arrows and for the AI's next answer."""
-        self.turns.append({"question": self.asked, "text": text, "footer": self.footer.get_text(),
-                           "picture": picture, "pixbuf": pixbuf})
-        del self.turns[:-20]
-        self.at = len(self.turns) - 1
-
-    def history(self):
-        """The latest part of the chat as messages for the AI: as much as fits in its memory."""
-        messages, room = [], 3000
-        for turn in reversed(self.turns):
-            text = "PICTURE: " + turn["text"] if turn["picture"] else turn["text"][:1200]
-            room -= len(text) + len(turn["question"])
-            if room < 0:
-                break
-            messages[:0] = [{"role": "user", "content": turn["question"]}, {"role": "assistant", "content": text}]
-        return messages
-
     def _view(self, i):
         """Show an earlier or later answer of this chat."""
         if self.busy or not 0 <= i < len(self.turns):
@@ -2466,21 +1786,11 @@ class AnswerCard(Gtk.Window):
         now = time.time()
         dt, self.last_tick = min(0.1, now - self.last_tick), now
         moving = self.apart or self.gap > 0
-        if self.closing:
-            pass  # _fade moves the halves
-        elif self.apart:  # they hover, and strain towards each other now and then
-            t = now - self.t0
-            rest = self.APART + 2.5 * math.sin(t * 2.1) - 7 * max(0.0, math.sin(t * 1.3)) ** 8
-            self.gap += (rest - self.gap) * min(1.0, dt * 5)
-        elif self.gap > 0:
-            x = (now - self.join_t0) / self.JOIN
-            self.gap = self.join_from * (1 - x ** 3) if x < 1 else 0.0
-            if x >= 1:
-                self.hit_at = now
-                if self.effects and not self.failed and self._shows_box():
-                    x0, y0 = self.get_position()
-                    self.effects.wave(x0 + self._cut_x(), y0 + self.content.get_allocated_height() / 2,
-                                      SwordPopup.COLOURS["violet"][0])
+        if self.move_halves(now, dt):
+            if self.effects and not self.failed and self._shows_box():
+                x0, y0 = self.get_position()
+                self.effects.wave(x0 + self._cut_x(), y0 + self.content.get_allocated_height() / 2,
+                                  SwordPopup.COLOURS["violet"][0])
         self._move_rush(dt, now)
         if moving:
             self._shape()
@@ -2502,17 +1812,9 @@ class AnswerCard(Gtk.Window):
         self.tick_id = None
         return False
 
-    def _move_rush(self, dt, now):
-        """What Rush does on the sword follows what the AI is doing."""
-        if self.failed:
-            mood = "sad"
-        elif self.busy:
-            mood = "write" if self.answer else "think"
-        else:
-            mood = "done" if self.answer else self.rush.mood
-        if mood != self.rush.mood or self.mood_at < self.t0:
-            self.mood_at = now
-        self.rush.step(dt, mood, now - self.mood_at, self.gap > 2, not animations_on())
+    @staticmethod
+    def animated():
+        return animations_on()
 
     def _draw_orb(self, widget, cr):
         w, h = widget.get_allocated_width(), widget.get_allocated_height()
@@ -2564,10 +1866,6 @@ class AnswerCard(Gtk.Window):
         """Where the box is cut in two: the same place as its sword."""
         return self.content.get_allocated_width() / 2 + (SwordPopup.CUT - 419) * self.BLADE
 
-    def _cut_line(self, height):
-        cut = self._cut_x()
-        return [(cut + (-1) ** i * (4 + 5 * (i * 7 % 3)), y) for i, y in enumerate(range(0, height + 24, 24))]
-
     def _draw_halves(self, _w, cr):
         """Draws the whole box as one picture, to fade it or to show it in two halves."""
         split = self._is_split()
@@ -2584,178 +1882,21 @@ class AnswerCard(Gtk.Window):
             cr.set_source(picture)
             cr.paint_with_alpha(self.shown)
             return True
-        W, H = self.content.get_allocated_width(), self.content.get_allocated_height()
-        line = self._cut_line(H)
-        colour, core = SwordPopup.COLOURS["violet"]
-        cr.push_group()
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
-        top, bottom = self.LIFT + self.PAD, H - self.PAD - 4
-        for side, dx in ((0, -self.gap), (W, self.gap)):
-            cr.save()
-            cr.translate(dx, 0)
-            cr.move_to(side, 0)
-            for point in line:
-                cr.line_to(*point)
-            cr.line_to(side, H + 24)
-            cr.close_path()
-            cr.clip()
-            cr.set_source(picture)
-            cr.paint()
-            cr.restore()
-            cr.save()  # the broken edge glows
-            cr.rectangle(0, top - 6, W, bottom - top + 12)
-            cr.clip()
-            SwordPopup._glow_line(cr, [(x + dx, y) for x, y in line], colour, core, 0.75, 1.5)
-            cr.restore()
-        if self.gap > 3 and not self.closing:  # lightning between the halves
-            cut = self._cut_x()
-            for _ in range(3):
-                y = random.uniform(top + 6, bottom - 6)
-                SwordPopup._glow_line(cr, SwordPopup._bolt(cut - self.gap, y, cut + self.gap, y + random.uniform(-14, 14)),
-                                      colour, core, random.uniform(0.4, 0.9), 1)
-        cr.pop_group_to_source()
-        cr.paint_with_alpha(self.shown)
+        self.paint_halves(cr, picture, self.content.get_allocated_width(), self.content.get_allocated_height())
         return True
 
     def _draw_frame(self, _w, cr):
-        """The steel frame, its running energy and the sword, on top of the box."""
-        if self.stack.get_visible_child_name() != "card":
-            return False
-        now = time.time()
-        # Not get_allocation().x/y: the stack has its own window, so those count from there
-        x, y = self.card.translate_coordinates(self.content, 0, 0)
-        w, h = self.card.get_allocated_width(), self.card.get_allocated_height()
-        colour, core = SwordPopup.COLOURS["violet"]
-        since = now - self.done_at
-        flash = math.exp(-3.5 * since) if not self.busy and since < 1.2 else 0.0
-        if now - self.hit_at < 1.2:
-            flash = max(flash, math.exp(-4 * (now - self.hit_at)))
-        cr.save()
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
-
-        # A thin second line inside the edge, with cut corners
-        i, c = 5.5, 13
-        cr.move_to(x + i + c, y + i)
-        for px, py in ((w - i - c, i), (w - i, i + c), (w - i, h - i - c), (w - i - c, h - i),
-                       (i + c, h - i), (i, h - i - c), (i, i + c)):
-            cr.line_to(x + px, y + py)
-        cr.close_path()
-        cr.set_line_width(1)
-        cr.set_source_rgba(0.62, 0.56, 0.76, 0.30 + 0.5 * flash)
-        cr.stroke()
-
-        if flash > 0.02:  # the answer is ready: the whole edge lights up
-            for width, alpha in ((9, 0.16), (4, 0.4), (1.5, 0.9)):
-                cr.rectangle(x + 0.5, y + 0.5, w - 1, h - 1)
-                cr.set_line_width(width)
-                cr.set_source_rgba(*(core if width < 2 else colour), alpha * flash)
-                cr.stroke()
-        if self.busy:
-            self._draw_runners(cr, x, y, w, h, colour, core, now - self.t0)
-
-        for cx, cy, sx, sy in ((x, y, 1, 1), (x + w, y, -1, 1), (x, y + h, 1, -1), (x + w, y + h, -1, -1)):
-            cr.save()  # a thorn on each corner
-            cr.translate(cx, cy)
-            cr.scale(sx, sy)
-            cr.move_to(-6, -6)
-            cr.curve_to(4, -4, 16, -3, 32, 1)
-            cr.curve_to(20, 2, 13, 5, 9, 9)
-            cr.curve_to(5, 13, 2, 20, 1, 32)
-            cr.curve_to(-3, 16, -4, 4, -6, -6)
-            cr.close_path()
-            steel = cairo.LinearGradient(-6, -6, 14, 14)
-            steel.add_color_stop_rgb(0, 0.86, 0.84, 0.92)
-            steel.add_color_stop_rgb(0.45, 0.42, 0.40, 0.50)
-            steel.add_color_stop_rgb(1, 0.16, 0.15, 0.20)
-            cr.set_source(steel)
-            cr.fill_preserve()
-            cr.set_line_width(0.8)
-            cr.set_source_rgba(0.05, 0.04, 0.07, 0.9)
-            cr.stroke()
-            cr.restore()
-
-        beat = 0.5 + 0.5 * math.sin(now * 4) if self.busy else flash
-        mx, my = x + w / 2, y + h - 0.5  # a gem in the middle of the bottom edge
-        for side in (-1, 1):
-            cr.move_to(mx + side * 5, my - 4)
-            cr.line_to(mx + side * 46, my)
-            cr.line_to(mx + side * 5, my + 4)
-            cr.close_path()
-            cr.set_source_rgb(0.50, 0.47, 0.58)
-            cr.fill()
-        draw_gem(cr, mx, my, 7.5, beat, 16)
-        if self.art:
-            self._draw_sword(cr, x + w / 2, y, colour, core, beat, flash, now)
-        self.rush.draw(cr, x + w / 2 + self.RUSH_X, y - 4 if self.art else y, beat)
-        met = now - self.hit_at
-        if met < 0.8 and self.gap < 0.5:  # the halves have just met: light along the cut
-            power = math.exp(-5 * met)
-            cr.rectangle(x, y, w, h)
-            cr.clip()
-            SwordPopup._glow_line(cr, self._cut_line(self.content.get_allocated_height()), colour, core, power, 2.2)
-            SwordPopup._light(cr, self._cut_x(), y + h / 2, 48, core, 0.6 * power)
-        cr.restore()
+        """The steel frame, its running energy, the sword and Rush, on top of the box."""
+        if self.stack.get_visible_child_name() == "card":
+            # Not get_allocation().x/y: the stack has its own window, so those count from there
+            x, y = self.card.translate_coordinates(self.content, 0, 0)
+            self.paint_frame(cr, x, y, self.card.get_allocated_width(), self.card.get_allocated_height())
         return False
-
-    @staticmethod
-    def _draw_runners(cr, x, y, w, h, colour, core, t):
-        """Two lights that chase each other around the edge, with fading tails."""
-        cr.set_line_cap(cairo.LINE_CAP_BUTT)  # round ends would overlap and look dotted
-        around = 2 * (w + h)
-
-        def spot(d):
-            d %= around
-            if d < w:
-                return x + d, y
-            if d < w + h:
-                return x + w, y + d - w
-            if d < 2 * w + h:
-                return x + 2 * w + h - d, y + h
-            return x, y + around - d
-
-        for k in range(2):
-            front = t * 430 + k * around / 2
-            for n in range(20):
-                alpha = (1 - n / 20) ** 1.6
-                ends = spot(front - n * 9), spot(front - (n + 1) * 9)
-                for width, strength, tint in ((7, 0.20, colour), (3, 0.55, colour), (1.3, 1, core)):
-                    cr.move_to(*ends[0])
-                    if ends[0][0] != ends[1][0] and ends[0][1] != ends[1][1]:  # around a corner
-                        cr.line_to(x if min(ends[0][0], ends[1][0]) < x + w / 2 else x + w,
-                                   y if min(ends[0][1], ends[1][1]) < y + h / 2 else y + h)
-                    cr.line_to(*ends[1])
-                    cr.set_line_width(width)
-                    cr.set_source_rgba(*tint, strength * alpha)
-                    cr.stroke()
-
-    def _draw_sword(self, cr, cx, cy, colour, core, beat, flash, now):
-        """The sword along the top edge. _draw_halves cuts it together with the box."""
-        k = self.BLADE
-        ox, oy = cx - 419 * k, cy - SwordPopup.AXIS * k  # 419: the middle of the sword in its picture
-        cut = ox + SwordPopup.CUT * k
-        met = now - self.hit_at
-        hit = math.exp(-6 * met) if met < 1.2 and self.gap < 0.5 else 0.0
-        for kind, alpha in (("glow", min(1.0, 0.30 + 0.45 * beat + 0.4 * hit + 0.3 * flash)), ("sword", 1)):
-            cr.set_source_surface(self.art[kind][0], ox, oy)
-            cr.paint_with_alpha(alpha)
-        if hit > 0.02:
-            SwordPopup._light(cr, cut, cy, 22 + 60 * (1 - hit), core, hit)
-        for gem, r in SwordPopup.GEMS:
-            SwordPopup._light(cr, ox + gem * k, cy, r * k * (0.9 + 0.5 * beat), core, 0.25 + 0.45 * beat)
-        if self.busy:  # light runs down the blade while the AI works
-            at = ox + (SwordPopup.GUARD + 60 - (now * 0.55 % 1) * (SwordPopup.GUARD + 60)) * k
-            shine = cairo.LinearGradient(at - 34, 0, at + 34, 0)
-            shine.add_color_stop_rgba(0, *colour, 0)
-            shine.add_color_stop_rgba(0.5, *core, 0.7)
-            shine.add_color_stop_rgba(1, *colour, 0)
-            cr.set_source(shine)
-            cr.mask_surface(self.art["sword"][0], ox, oy)
 
 
 # --------------------------------------------------------------------------- app
 
-class App:
+class App(Answers):
     def __init__(self):
         self.cfg = load_config()
         self.recorder = Recorder()
@@ -2959,82 +2100,13 @@ class App:
             self.answer_stream.cancel()
             self.answer_stream = None
 
-    def _find_picture(self, gen, wanted, stream, sure=True):
-        """Get a picture from the internet and show it. Returns False if there is none and it was
-        only a guess that one is wanted (sure=False): then the AI should answer."""
-        t = time.time()
-        self.ui(self.card.searching, gen)
-        try:
-            found = pictures.find(wanted, lambda: stream.cancelled)
-            if stream.cancelled:
-                return True
-            if found is None:
-                log.info("picture: none found in %.1fs", time.time() - t)
-                if sure:
-                    self.ui(self.card.fail, gen, "I couldn't find a picture of that.", "Try the full name, or other words.")
-                return sure
-            loader = GdkPixbuf.PixbufLoader.new_with_type(pictures.kind(found["data"]))
-            loader.write(found["data"])
-            loader.close()
-            pixbuf = loader.get_pixbuf()
-            pixbuf = pixbuf.apply_embedded_orientation() or pixbuf
-        except pictures.Offline:
-            log.info("picture: no internet")
-            if sure:
-                self.ui(self.card.fail, gen, "I couldn't reach the internet.", "Pictures need a connection. Other questions work without.")
-            return sure
-        except Exception as err:  # only its kind: the message could hold what was asked
-            log.warning("picture failed: %s", type(err).__name__)
-            if sure:
-                self.ui(self.card.fail, gen, "That picture couldn't be shown.", "Try asking again.")
-            return sure
-        log.info("picture: %d KB in %.1fs", len(found["data"]) // 1024, time.time() - t)
-        self.ui(self.card.show_picture, gen, found, pixbuf, time.time() - t)
-        return True
-
-    def _answer(self, gen, question, stream, history=()):
-        online = self.cfg["web_pictures"]
-        if online:
-            wanted = pictures.subject(question)
-            guess = wanted or pictures.thing(question)
-            if guess:
-                if self._find_picture(gen, guess, stream, sure=bool(wanted)):
-                    return
-                self.ui(self.card.thinking, gen)
-        t = time.time()
-        first = []
-        if not self.ollama.is_loaded():
-            self.ui(self.card.loading, gen)
-
-        def on_text(text):
-            if not first:
-                first.append(time.time() - t)
-            if online:  # "PICTURE: ..." is not for reading: the AI wants a picture
-                text = text.split("PICTURE:")[0]
-                if "PICTURE:".startswith(text.strip(" *`\n")):
-                    return
-            self.card.feed(gen, text)
-
-        try:
-            text = self.ollama.answer(question, on_text, stream, history)
-        except Exception as err:
-            log.warning("AI answer failed: %s", err)
-            self.ui(self.card.fail, gen, "Couldn't reach the AI model.",
-                    "Ollama, which runs it, may be stopped. Check with:\nsystemctl status ollama")
-            return
-        if text is None:
-            log.info("answer stopped after %.1fs", time.time() - t)
-            return
-        if not text.strip():
-            self.ui(self.card.fail, gen, "The AI gave an empty answer.", "Try asking again.")
-            return
-        log.info("answer: %d words in %.1fs (first word after %.1fs)",
-                 len(text.split()), time.time() - t, first[0] if first else 0)
-        asks = self.ollama.PICTURE.search(text) if online else None
-        if asks:  # it worked out what the user wants to see, for example from "show me one"
-            self._find_picture(gen, asks.group(1).strip(" .*`\"'"), stream)
-            return
-        self.ui(self.card.finish, gen, text, time.time() - t)
+    @staticmethod
+    def decode_picture(data):
+        loader = GdkPixbuf.PixbufLoader.new_with_type(pictures.kind(data))
+        loader.write(data)
+        loader.close()
+        pixbuf = loader.get_pixbuf()
+        return pixbuf.apply_embedded_orientation() or pixbuf
 
     def run(self):
         threading.Thread(target=self.transcriber.load, daemon=True).start()

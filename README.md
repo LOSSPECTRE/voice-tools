@@ -6,21 +6,18 @@ commands point here (see "If you move this folder" at the end).
 
 ## Install on another computer
 
-Made for Ubuntu 24.04 with GNOME. It needs about 1.5 GB of disk space, and about 4 GB more for the AI.
+| System | How |
+|---|---|
+| **Ubuntu 24.04 (GNOME)** | Download or clone this project, open a terminal in its folder and run `./install.sh` |
+| **Windows 10/11** (beta) | Run `VoiceTools-Windows.exe` from the [latest release](https://github.com/LOSSPECTRE/voice-tools/releases/latest) |
+| **macOS 13+, Apple chip** (beta) | Open `VoiceTools-macOS.dmg` from the same page and drag the app to Applications |
 
-    sudo apt install python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil pipewire-bin
-    git clone <this repository> voice-tools && cd voice-tools
-    python3 -m venv --system-site-packages venv
-    venv/bin/pip install -r requirements.txt
-    sudo bash setup-permissions.sh
-    mkdir -p voices ~/.local/bin
-    venv/bin/python -m piper_tts.download_voices --data-dir voices en_US-lessac-medium
-    ln -sfn "$PWD/dictation" ~/.local/bin/dictation
-    ln -sfn "$PWD/say" ~/.local/bin/say
-    ./dictation start    # the first start downloads the speech model (about 620 MB)
-    ./dictation panel    # settings, and starting at login
+The first start downloads the speech model (about 620 MB). For the AI, install [Ollama](https://ollama.com) and
+run `ollama pull gemma4:e2b-it-qat`.
 
-For the AI, install [Ollama](https://ollama.com) and run `ollama pull gemma4:e2b-it-qat`.
+On Windows and macOS the app sits beside the clock or in the menu bar, with its settings in that menu. Windows uses the
+same keys as Ubuntu. On a Mac, hold **Right Option** to dictate and **Right Command + Right Option** to ask Rush.
+The control panel and `say` are only in the Ubuntu version. The rest of this page is about Ubuntu.
 
 ## Dictation: hold Right Ctrl and speak
 

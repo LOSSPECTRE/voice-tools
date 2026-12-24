@@ -14,7 +14,13 @@ README, imported here:
 - **One program does everything:** `dictate.py`, started at login by
   `~/.config/autostart/voice-dictation.desktop`. After changing `dictate.py` or `config.json`, run
   `dictation restart`, then `dictation log` to check it loaded ("parakeet ready").
-- **Inside `dictate.py`:**
+- **Shared by all systems:** `core.py` (settings, `Transcriber`, `Ollama`, `Chat`, `Answers`), `swordart.py` (all cairo drawing:
+  `SwordArt`, `CardArt`, `WaveArt`), `pictures.py`, `rush.py`. `dictate.py` is the Ubuntu app (GTK) on top of them.
+- **macOS and Windows:** `desktop.py` (Qt) and `system.py` (keys, typing, microphone). Not tried on a real Mac or Windows PC yet.
+  `tests/test_desktop.py [OUTDIR]` runs it here with stand-ins (needs `requirements-desktop.txt` in a separate environment).
+  `packaging/` and `.github/workflows/release.yml` build the downloads; a tag like `v1.0.0` publishes them.
+- **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.
+- **Inside `dictate.py` and the shared files:**
   - `Recorder`: pw-record.
   - `Transcriber`: NVIDIA Parakeet from `models/` via onnx-asr, with Whisper as the fallback.
   - `Ollama`: streams `/api/chat`; `Stream.cancel()` stops it at once.

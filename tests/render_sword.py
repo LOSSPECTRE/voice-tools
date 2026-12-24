@@ -5,6 +5,7 @@
 import os, random, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dictate as d
+import swordart
 from dictate import cairo
 random.seed(4)
 
@@ -13,7 +14,7 @@ class FakeRecorder:
 rec = FakeRecorder()
 pop = d.SwordPopup(rec)
 clock = [1000.0]
-d.time = type("Clock", (), {"time": staticmethod(lambda: clock[0])})  # run faster than real time
+d.time = swordart.time = type("Clock", (), {"time": staticmethod(lambda: clock[0])})  # run faster than real time
 shown = [False]
 pop.get_visible = lambda: shown[0]
 pop.show_all = lambda: shown.__setitem__(0, True)
