@@ -10,7 +10,7 @@ commands point here (see "If you move this folder" at the end).
 |---|---|
 | **Ubuntu 24.04 (GNOME)** | Download or clone this project, open a terminal in its folder and run `./install.sh` |
 | **Windows 10/11** (beta) | Run `VoiceTools-Windows.exe` from the [latest release](https://github.com/LOSSPECTRE/voice-tools/releases/latest) |
-| **macOS 13+, Apple chip** (beta) | Open `VoiceTools-macOS.dmg` from the same page and drag the app to Applications |
+| **macOS 14+, Apple chip** (beta) | Open `VoiceTools-macOS.dmg` from the same page and drag the app to Applications |
 
 The first start downloads the speech model (about 620 MB). For the AI, install [Ollama](https://ollama.com) and
 run `ollama pull gemma4:e2b-it-qat`.

@@ -16,7 +16,8 @@ README, imported here:
   `dictation restart`, then `dictation log` to check it loaded ("parakeet ready").
 - **Shared by all systems:** `core.py` (settings, `Transcriber`, `Ollama`, `Chat`, `Answers`), `swordart.py` (all cairo drawing:
   `SwordArt`, `CardArt`, `WaveArt`), `pictures.py`, `rush.py`. `dictate.py` is the Ubuntu app (GTK) on top of them.
-- **macOS and Windows:** `desktop.py` (Qt) and `system.py` (keys, typing, microphone). Not tried on a real Mac or Windows PC yet.
+- **macOS and Windows:** `desktop.py` (Qt) and `system.py` (keys, typing, microphone). Nobody has used it by hand on a Mac or Windows PC yet;
+  the builds run it on GitHub's machines, and `tests/check_mac.py` presses real keys there. The Mac matters as much as Ubuntu to the user, Windows less.
   `tests/test_desktop.py [OUTDIR]` runs it here with stand-ins (needs `requirements-desktop.txt` in a separate environment).
   `packaging/` and `.github/workflows/release.yml` build the downloads; a tag like `v1.0.0` publishes them.
 - **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.

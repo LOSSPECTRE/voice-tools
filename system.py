@@ -37,7 +37,7 @@ if MAC:
     OTHERS = [c for c in range(127) if c not in CODES.values() and c != 57]  # 57: Caps Lock
 
     def _down(code):
-        return Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, code)
+        return Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateCombinedSessionState, code)
 
     def _type(text):
         for ch in text:

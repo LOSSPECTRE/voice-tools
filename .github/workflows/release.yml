@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
     branches: [main]
-    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", ".github/workflows/release.yml"]
+    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", "tests/check_mac.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -22,6 +22,8 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}  # a Windows problem does not hold up the others
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -33,14 +35,24 @@ jobs:
         with:
           python-version: "3.12"
       - if: runner.os == 'macOS'
-        run: brew install cairo pkg-config
+        run: |  # Homebrew's cairo only runs on Macs as new as this one; conda-forge's also on older ones
+          brew install micromamba pkg-config
+          micromamba create -y -q -p "$HOME/cairo" -c conda-forge cairo
+          echo "PKG_CONFIG_PATH=$HOME/cairo/lib/pkgconfig:$HOME/cairo/share/pkgconfig" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-Wl,-rpath,$HOME/cairo/lib" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
       - run: pip install -r requirements-desktop.txt pyinstaller pillow 2>&1 | tee log.txt
       - run: python tests/test_desktop.py 2>&1 | tee log.txt
+      - name: Real keys and typing on the Mac
+        if: runner.os == 'macOS'
+        run: python tests/check_mac.py 2>&1 | tee log.txt
       - run: pyinstaller --noconfirm packaging/voice-tools.spec 2>&1 | tee log.txt
       - name: Check the packaged app, then make the disk image
         if: runner.os == 'macOS'
         run: |
-          "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check 2>&1 | tee log.txt
+          python packaging/oldest_macos.py "dist/Voice Tools.app" 14.0 2>&1 | tee log.txt
+          say -o speech.wav --data-format=LEI16@16000 "The quick brown fox jumps over the lazy dog."
+          "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check "$PWD/speech.wav" 2>&1 | tee log.txt
           mkdir dmg && cp -R "dist/Voice Tools.app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Voice Tools" -srcfolder dmg -format UDZO dist/VoiceTools-macOS.dmg
       - name: Check the packaged app, then make the installer

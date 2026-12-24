@@ -4,7 +4,8 @@ It lives in the menu bar (macOS) or the notification area (Windows). The shared 
 (speech, AI, chat) and swordart.py (drawing); system.py holds what differs between the two systems.
 
     python desktop.py            run it
-    python desktop.py --check    load everything, draw the windows once, and quit (used by the builds)
+    python desktop.py --check [speech.wav]    load everything, draw the windows once, and quit (used by the
+                                 builds); with a 16 kHz recording it also writes down what it hears
 """
 import json
 import logging
@@ -16,11 +17,15 @@ import threading
 import time
 
 import cairo
+import certifi
 from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon, QImage,
                            QImageReader, QLinearGradient, QPainter, QPixmap)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
+
+if sys.platform == "darwin" and getattr(sys, "frozen", False):  # a packaged Mac app finds no certificates by itself
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 import core
 import pictures
@@ -879,6 +884,19 @@ def check():
     import onnx_asr  # noqa: F401
     import sounddevice
     print("sound devices:", len(sounddevice.query_devices()))
+    if sys.argv[-1].endswith(".wav"):  # the whole way: download the model, listen, and find a picture
+        import wave
+        import numpy as np
+        with wave.open(sys.argv[-1]) as f:
+            audio = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+        logging.basicConfig(level=logging.INFO)
+        app.transcriber.load()
+        text = app.transcriber.transcribe(audio)
+        print("engine:", app.transcriber.engine, "| heard:", text)
+        assert app.transcriber.engine == "parakeet" and "brown fox" in text.lower()
+        found = pictures.find("Giraffe", lambda: False)
+        print("picture:", found and (found["title"], found["source"], not App.decode_picture(found["data"]).isNull()))
+        assert found
     print("check passed")
 
 
