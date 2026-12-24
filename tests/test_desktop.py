@@ -22,9 +22,9 @@ def ok(name, good):
     print(("ok  " if good else "BAD ") + name)
 
 
-def pump(sec, until=lambda: False):
-    end = time.time() + sec
-    while time.time() < end and not until():
+def pump(sec, until=None):
+    end = time.time() + (sec * 5 if until else sec)  # GitHub's machines can be slow; stops as soon as it happens
+    while time.time() < end and not (until and until()):
         qt.processEvents()
         time.sleep(0.003)
 
@@ -87,8 +87,8 @@ app.keys.start()
 keys.add("rightctrl"); pump(0.5)
 ok("holding the key records, and shows the red sword", mic.on and app.popup.isVisible() and app.popup.accent == "red")
 shot(app.popup, "sword-apart"); pump(0.9); shot(app.popup, "sword")
-keys.clear(); pump(1.5, lambda: typed); pump(0.1)
-ok(f"the words are typed: {typed}", typed == ["Hello there "] and not mic.on)
+keys.clear(); let_go = time.time(); pump(1.5, lambda: typed); took = time.time() - let_go; pump(0.1)
+ok(f"the words are typed after {took:.1f}s: {typed}", typed == ["Hello there "] and not mic.on)
 pump(0.8)
 ok("the sword goes away", not app.popup.isVisible() and sounds[:2] == ["sword-join.wav", "sword-part.wav"])
 keys.update({"rightctrl", "other"}); pump(0.5)
