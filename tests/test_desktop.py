@@ -132,9 +132,10 @@ ok("without Ollama it says what to do", card.failed and "ollama.com" in card.hin
 shot(card, "no-ollama")
 card.close_card(); pump(0.6)
 ok("close", not card.isVisible() and not card.timer.isActive())
-system.pretend.add("esc"); app.ask("Hello"); pump(0.5)
+esc = [True]; system.escape_down = lambda: esc[0]  # a stand-in for the key, on every system
+app.ask("Hello"); pump(0.5)
 ok("Esc held since before the box opened does nothing", card.isVisible() and not card.closing)
-system.pretend.clear(); pump(0.1); system.pretend.add("esc"); pump(0.1); system.pretend.clear(); pump(0.7)
+esc[0] = False; pump(0.2); esc[0] = True; pump(0.2); esc[0] = False; pump(0.7)
 ok("Esc closes the box, though another window has the keyboard", not card.isVisible() and not card.escape.isActive())
 app.save({"theme": "teal"}); app.save({"rush_colour": "gold"})
 ok("a new theme is used at once", app.popup.theme.key == card.theme.key == "teal" and app.effects.cfg["theme"] == "teal"

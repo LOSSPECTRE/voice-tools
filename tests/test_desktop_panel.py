@@ -267,8 +267,9 @@ def trying_it_out():
            and p.banner.theme.key == theme.key and p.figure.rush.body == desktop.rush.COATS[theme.rush][1])
     ok("but not the app before it is saved", app.card.theme.key == "classic")
     p._set("theme", "classic")
-    p._preview_answer(); pump(3, lambda: p.card.answer); system.pretend.add("esc"); pump(1, lambda: p.card.closing)
-    ok("Esc closes the preview", p.card.closing); system.pretend.clear()
+    p._preview_answer(); pump(3, lambda: p.card.answer); esc = [True]
+    real, system.escape_down = system.escape_down, lambda: esc[0]; pump(1, lambda: p.card.closing)
+    ok("Esc closes the preview", p.card.closing); system.escape_down = real
     p._preview_answer(); pump(3, lambda: p.card.answer); p.close(); pump(0.3)
     ok("closing stops them", p.card is None and not p.isVisible() and not p.poll.isActive())
     open(desktop.SHOW, "w").close(); pump(2, p.isVisible)

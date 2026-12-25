@@ -87,4 +87,6 @@ app.ollama.is_loaded = lambda: True
 app.ollama.chat = lambda m, o, on, s: (on("Yes."), "Yes.")[1]
 app.ask("Does it work?"); pump(2.5)
 ok("the answer box does not take the focus", app.card.isVisible() and field.isActiveWindow())
+key(53, True, 0); pump(0.3); key(53, False, 0); pump(1.5)
+ok("Esc closes it, though another window has the keyboard", not app.card.isVisible() and field.isActiveWindow())
 sys.exit(bool(bad))
