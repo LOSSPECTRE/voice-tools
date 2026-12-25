@@ -6,7 +6,8 @@ screen. Needs requirements-desktop.txt.
 
 Its parts don't need each other, so they run at the same time. PART=saving runs only that one.
 """
-import json, os, subprocess, sys, tempfile, time
+import faulthandler, json, os, subprocess, sys, tempfile, time
+faulthandler.enable()  # a crash says where
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["VOICE_TOOLS_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -281,7 +282,7 @@ PARTS = pages, saving, choosing_keys, what_the_first_version_ignored, models, tr
 if "PART" not in os.environ:
     again = [sys.executable, os.path.abspath(__file__), *sys.argv[1:]]
     runs = [subprocess.Popen(again, env={**os.environ, "PART": part.__name__}) for part in PARTS]
-    failed = [part.__name__ for part, run in zip(PARTS, runs) if run.wait()]
+    failed = [f"{part.__name__} (exit code {run.returncode})" for part, run in zip(PARTS, runs) if run.wait()]
     print("not good: " + ", ".join(failed) if failed else "all good")
     sys.exit(bool(failed))
 qt = QApplication([])

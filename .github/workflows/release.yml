@@ -83,7 +83,7 @@ jobs:
         run: |
           export LC_ALL=C  # the log can hold a progress bar's odd characters
           perl -pe 's/.*\r(?=.)//; s/[^\x20-\x7e\n]//g; $_ = substr($_, 0, 400) . "\n" if length > 401' log.txt > clean.txt
-          { grep -E "^BAD|^too new|Error" clean.txt | head -n 12; echo ...; grep -vE "plugin does not support|^INFO:httpx" clean.txt | tail -n 14; } > short.txt || true
+          { grep -E "^BAD|^too new|Error|^not good|[Ff]atal|^  File " clean.txt | head -n 12; echo ...; grep -vE "plugin does not support|^INFO:httpx" clean.txt | tail -n 14; } > short.txt || true
           echo "::error::$(sed 's/%/%25/g' short.txt | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v4
         with:
