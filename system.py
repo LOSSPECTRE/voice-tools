@@ -24,6 +24,10 @@ LABELS = {"leftctrl": "Left Ctrl", "rightctrl": "Right Ctrl", "leftshift": "Left
 # MacBooks have no right Control key
 HOTKEYS = {"hotkey": "rightalt", "prompt_hotkey": "rightcmd+rightalt"} if MAC else \
           {"hotkey": "rightctrl", "prompt_hotkey": "leftctrl+rightctrl"}
+# What the control panel offers; "" is off. Any other of the keys above can be pressed there.
+KEYS = ["rightalt", "rightcmd", "leftctrl", "fn", "leftctrl+leftalt"] if MAC else ["rightctrl", "leftctrl", "leftctrl+leftalt"]
+AI_KEYS = ["rightcmd+rightalt", "rightcmd", "fn", "leftctrl+rightalt", ""] if MAC else ["leftctrl+rightctrl", "rightalt", ""]
+pause = 0.003  # seconds between the letters it types (key_delay_ms)
 
 
 def label(spec):
@@ -79,12 +83,53 @@ if MAC:
                 Quartz.CGEventSetFlags(event, 0)
                 Quartz.CGEventKeyboardSetUnicodeString(event, len(ch.encode("utf-16-le")) // 2, ch)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-            time.sleep(0.003)
+            time.sleep(pause)
 
     def allowed(ask=False):
         """May this app see the keys and type? macOS asks the user once (Accessibility)."""
         from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
         return bool(AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: ask}))
+
+    def microphone():
+        """May this app use the microphone? None: macOS will ask the first time."""
+        import objc
+        objc.loadBundle("AVFoundation", {}, "/System/Library/Frameworks/AVFoundation.framework", scan_classes=False)
+        status = objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun")
+        return {0: None, 3: True}.get(status, False)
+
+    def open_privacy(page):
+        """The page of System Settings with that permission: Accessibility or Microphone."""
+        subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_" + page])
+
+    def in_dock(on):
+        """This app lives in the menu bar, but while it has an ordinary window open it is in the Dock too."""
+        from AppKit import NSApplication
+        app = NSApplication.sharedApplication()
+        app.setActivationPolicy_(0 if on else 1)  # regular, accessory
+        if on:
+            app.activateIgnoringOtherApps_(True)
+
+    def colour_title(win_id, colour):
+        """Gives the title bar of a window the colour of the window itself."""
+        import objc
+        from AppKit import NSColor
+        window = objc.objc_object(c_void_p=int(win_id)).window()
+        window.setTitlebarAppearsTransparent_(True)
+        rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        window.setBackgroundColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*rgb, 1))
+
+    def on_reopen(do):
+        """Calls do() when the user opens the app while it is running already. Keep what this returns."""
+        from Foundation import NSAppleEventManager, NSObject
+
+        class Reopened(NSObject):
+            def opened_reply_(self, _event, _reply):
+                do()
+
+        listener = Reopened.alloc().init()
+        NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(
+            listener, "opened:reply:", int.from_bytes(b"aevt", "big"), int.from_bytes(b"rapp", "big"))
+        return listener
 
 elif WINDOWS:
     import ctypes
@@ -123,7 +168,7 @@ elif WINDOWS:
                 one.u.key = _Key(0, int.from_bytes(data[i:i + 2], "little"), flags, 0, 0)
             if user32.SendInput(2, pair, ctypes.sizeof(_Input)) != 2:
                 raise OSError("Windows did not accept the typing")
-            time.sleep(0.003)
+            time.sleep(pause)
 
     def allowed(ask=False):
         return True
@@ -139,6 +184,23 @@ else:
 
     def allowed(ask=False):
         return True
+
+
+if not MAC:
+    def microphone():
+        return True
+
+    def open_privacy(page):
+        pass
+
+    def in_dock(on):
+        pass
+
+    def colour_title(win_id, colour):
+        pass
+
+    def on_reopen(do):
+        return None
 
 
 def held():
@@ -305,4 +367,4 @@ def open_file(path):
     if WINDOWS:
         os.startfile(path)
     else:
-        subprocess.Popen(["open", "-t", path] if MAC else ["xdg-open", path])
+        subprocess.Popen((["open", "-t", path] if os.path.isfile(path) else ["open", path]) if MAC else ["xdg-open", path])

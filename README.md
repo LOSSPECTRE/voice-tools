@@ -16,9 +16,10 @@ commands point here (see "If you move this folder" at the end).
 The first start downloads the speech model (about 620 MB). For the AI, install [Ollama](https://ollama.com) and
 run `ollama pull gemma4:e2b-it-qat`.
 
-On Windows and macOS the app sits beside the clock or in the menu bar, with its settings in that menu. Windows uses the
+On Windows and macOS the app sits beside the clock or in the menu bar. **Control panel…** in its menu, or opening the app
+again, shows the same [control panel](#control-panel) as on Ubuntu; what you save there is used at once. Windows uses the
 same keys as Ubuntu. On a Mac, hold **Right Option** to dictate and **Right Command + Right Option** to ask Rush.
-The control panel and `say` are only in the Ubuntu version. The rest of this page is about Ubuntu.
+Only `say` is not included (a Mac has its own). The rest of this page is about Ubuntu.
 
 ## Dictation: hold Right Ctrl and speak
 
