@@ -131,4 +131,10 @@ c.expand(); pump(0.2); key(ESC)
 ok("Esc closes the box, though another window has the keyboard", not c.get_visible() and not c.turns)
 key(ESC)
 ok("Esc again does nothing", not c.get_visible())
+opened = []
+app.hotkey.shortcuts = {"ctrl+alt+p": (d.parse_hotkey("ctrl+alt+p"), lambda: opened.append(1))}
+key(d.E.KEY_P, d.E.KEY_LEFTCTRL, d.E.KEY_RIGHTALT)
+ok("Ctrl+Alt+P opens the panel, on either side", opened == [1])
+key(d.E.KEY_P, d.E.KEY_LEFTCTRL); key(d.E.KEY_P, d.E.KEY_LEFTCTRL, d.E.KEY_LEFTALT, d.E.KEY_LEFTSHIFT)
+ok("other shortcuts with P don't", opened == [1])
 sys.exit(bool(bad))

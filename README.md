@@ -42,25 +42,26 @@ Only `say` is not included (a Mac has its own). The rest of this page is about U
 
 ## Control panel
 
-Open **Ragnarok OS** from the app menu, or run `dictation panel`. There you can start and
-stop dictation, choose the look, sounds, keys and AI model, and try it all out before saving.
+Press **Ctrl + Alt + P**, open **Ragnarok OS** from the app menu, or run `dictation panel`. There you can start and
+stop dictation, choose the look, sounds, keys and AI model, download an AI model, and try it all out before saving.
+The panel can also wear its own colours and larger letters (**Look and sound > This panel**).
 It changes `config.json` for you and restarts dictation to apply the changes.
 
 ### Themes
 
 In **Look and sound** you choose a theme. Each has its own item, colours, animations and sounds, in both boxes,
-the control panel, the wave across the screen and Rush.
+the control panel, the see-through effect over the whole screen and Rush. Asking Rush has other colours and movements than dictating.
 
-| Theme | Item | Energy | Sound |
-|---|---|---|---|
-| **Crimson and violet** | Sword | Lightning and embers | A heavy boof |
-| **Kaizen** | The KaizenAI sign, black and gold | Print dots and flashes | A punch and a bright chime |
-| **Samurai** | Helmet and mask, with a katana | A red sun and falling petals | War drums and a plucked string |
-| **Dark purple** | Spell book | Rising runes and a spinning magic circle | A deep, haunted pull |
-| **Teal** | Whale | Flowing water, ripples and bubbles | An underwater thud and the whale's song |
-| **Dragon fire** | Battle axe | Flames and flying sparks | A burst of fire |
-| **Frost** | Ice crown | Growing ice and drifting snow | A cold blow and breaking ice |
-| **Yin and yang** | The turning sign | Black and white streams, and the eight signs | Two breaths that meet in a deep drum |
+| Theme | Item | Energy | Over the screen | Sound |
+|---|---|---|---|---|
+| **Crimson and violet** | Sword | Lightning and embers | Lightning, or rings when asking | A heavy boof |
+| **Kaizen** | The KaizenAI sign, black and gold | Print dots and flashes | Comic lines and dots | A punch and a bright chime |
+| **Samurai** | Helmet and mask, with a katana | A red sun and falling petals | Petals and blade cuts, or a rising sun | War drums and a plucked string |
+| **Dark purple** | Spell book | Rising runes and a spinning magic circle | Magic circles | A deep, haunted pull |
+| **Teal** | Whale | Flowing water, ripples and bubbles | Rising water, or light and drops | An underwater thud and the whale's song |
+| **Dragon fire** | Horned dragon with burning wings | Flames, fiery breath and sparks | Flames, blue ones when asking | A burst of fire |
+| **Frost** | Ice crown | Growing ice and drifting snow | Ice from the corners, or northern lights | A cold blow and breaking ice |
+| **Yin and yang** | The turning sign | Black and white streams, and the eight signs | A great turning sign, or a spiral of ink | Two breaths that meet in a deep drum |
 
 Rush wears the colour of the theme, or one of thirteen colours you choose for him.
 
@@ -87,9 +88,9 @@ growing downwards. Nothing is typed into your text box.
   The arrows go back to earlier answers. **New chat** or closing the box makes the AI forget the chat;
   it is never saved. In a long chat it only remembers the latest part.
 - It runs on your laptop with Ollama (free, offline) using the `gemma4:e2b-it-qat`
-  model: the first word after about 5 seconds and a whole answer in about
-  20 seconds. The first question after a 5-minute break also has to load the
-  model, which adds about 20 seconds.
+  model, which loads and gets ready while you are still speaking. It then stays in memory for 5 minutes,
+  so the next questions are answered sooner than the first one. In a hurry? Choose `gemma3:1b-it-qat`
+  in the control panel: it is the fastest, but gets more facts wrong.
 - **Pictures:** say "show me a red panda", "show me a picture of a red panda" or "what does a red
   panda look like?" and the box shows one from Wikipedia or Openverse (free, no account). This is the
   only part that uses the internet, and only what you want to see is sent. It is off until
@@ -114,7 +115,10 @@ The control panel changes most of these for you.
 | `rush_colour` | `theme` | Rush's colour: `theme` follows the theme, or `violet`, `purple`, `teal`, `orange`, `blue`, `red`, `green`, `gold`, `pink`, `black`, `yinyang`, `kaizen`, `samurai` |
 | `listening_style` | `sword` | How the listening box looks: `sword` (the item of the theme), or `pill` for a plain dark one that uses less processor power |
 | `sound_volume` | `0.9` | Sound effects: `0` turns them off, `1` is loudest |
-| `screen_wave` | `true` | The wave of light over the whole screen when the halves meet; `false` turns it off |
+| `screen_wave` | `true` | The see-through effect over the whole screen when the halves meet; `false` turns it off |
+| `panel_colours` | `theme` | Colours of the control panel: `theme` follows the theme, or the name of another one |
+| `panel_text` | `1.0` | Size of the panel's letters, `0.8` to `1.6` |
+| `panel_hotkey` | `ctrl+alt+p` | Opens the control panel; `""` turns it off |
 | `prompt_hotkey` | `leftctrl+rightctrl` | Keys for asking the AI; `""` turns it off |
 | `prompt_action` | `answer` | `answer`: show the answer in the box. `type`: rewrite what you said as a prompt and type it |
 | `prompt_model` | `gemma4:e2b-it-qat` | Any Ollama model (`ollama list`). Smaller is faster, bigger is smarter |
@@ -124,6 +128,8 @@ The control panel changes most of these for you.
 | `prompt_instructions` | (built in) | For `type`: how to rewrite what you said |
 | `prompt_keep_alive` | `5m` | How long the AI model stays in memory after use (it needs about 4 GB); `-1` keeps it loaded |
 | `start_delay_seconds` | `0.2` | How long the hotkey must be held alone before recording starts (use 0.35 for a busy key like Left Ctrl) |
+| `known_names` | `true` | Puts about 230 well-known names right that were spelled by ear (English only) |
+| `names` | `[]` | Your own names and words, e.g. `["Losspectre", "Anja = anya"]`: after `=` how it sounds |
 | `engine` | `parakeet` | `parakeet` (NVIDIA, English only, most accurate, ~1 GB RAM) or `whisper` (~300 MB RAM, other languages) |
 | `model` | `base` | Whisper only: `tiny` is fastest, `small` is more accurate but about 3x slower on this laptop |
 | `language` | `en` | Whisper only: `null` lets Whisper detect the language each time |
@@ -137,6 +143,8 @@ After editing, run `dictation restart`.
 
 ### If words come out wrong
 
+- **Names:** famous names are put right by themselves ("Shah Ruk Kan" becomes "Shah Rukh Khan"). Add the names of
+  your friends, family and company in the control panel > Dictation > Names.
 - Check the microphone level in Settings > Sound > Input. This laptop's
   internal mic distorts above about 20%; 15% works well.
 - Wait for the sword to appear before you start talking.
@@ -150,6 +158,9 @@ After editing, run `dictation restart`.
 More voices: https://huggingface.co/rhasspy/piper-voices
 (download, in this folder, with `venv/bin/python -m piper_tts.download_voices --data-dir voices en_GB-alan-medium`,
 then `PIPER_VOICE=en_GB-alan-medium say "Hello"`).
+
+The list of ordinary English words (`assets/words.txt`) comes from [SCOWL](http://wordlist.aspell.net), copyright 2000-2018 by
+Kevin Atkinson and others, used with permission: its full notice is in `assets/words-licence.txt`.
 
 The medieval lettering is the free font Pirata One (`assets/fonts`, SIL Open Font License).
 

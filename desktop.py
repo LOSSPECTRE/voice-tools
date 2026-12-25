@@ -36,7 +36,8 @@ import system
 from core import DATA, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber, clean_prompt, log
 import themes
 from qtdraw import paint_cairo, sword_art
-from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease
+from screens import ScreenArt
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease
 
 CONFIG = os.path.join(DATA, "config.json")
 SHOW = os.path.join(DATA, "show-panel")  # a second start leaves this file for the app that already runs
@@ -76,6 +77,10 @@ def usable(cfg):
     for key, usual in core.DEFAULTS.items():
         value = cfg[key]
         good = number(value) if isinstance(usual, (int, float)) else isinstance(value, str)
+        if key == "names":
+            good = isinstance(value, (list, str))
+        elif key == "panel_text":
+            good = good and 0.8 <= value <= 1.6
         if key == "language":
             good = good or value is None
         elif key == "prompt_keep_alive":
@@ -114,16 +119,16 @@ def overlay(window, clicks_pass=False):
 
 # --------------------------------------------------------------------------- sword, wave and sounds
 
-class Wave(WaveArt, QWidget):
+class Wave(ScreenArt, QWidget):
     def __init__(self):
         super().__init__()
         overlay(self, clicks_pass=True)
         self.t0 = 0.0
         self.timer = QTimer(self, interval=16, timeout=self._tick)
 
-    def start(self, x, y, colour, style):
+    def start(self, x, y, colours, style, asking):
         area = QGuiApplication.primaryScreen().geometry()
-        self.spread(x - area.x(), y - area.y(), area.width(), area.height(), colour, style)
+        self.spread(x - area.x(), y - area.y(), area.width(), area.height(), colours, style, asking)
         self.t0 = time.time()
         self.setGeometry(area)
         self.show()
@@ -159,10 +164,11 @@ class Effects:
     def stop(self):
         system.quiet()
 
-    def wave(self, x, y, colour):
+    def wave(self, x, y, accent):
         if self.cfg["screen_wave"]:
             self.window = self.window or Wave()
-            self.window.start(x, y, colour, themes.of(self.cfg).style)
+            theme = themes.of(self.cfg)
+            self.window.start(x, y, theme.colours[accent], theme.style, accent == "violet")
 
 
 class Sword(SwordArt, QWidget):
@@ -210,7 +216,7 @@ class Sword(SwordArt, QWidget):
             self.closing = True
 
     def on_hit(self):
-        self.effects.wave(self.x() + self.CUT, self.y() + self.AXIS, self.theme.colours[self.accent][0])
+        self.effects.wave(self.x() + self.CUT, self.y() + self.AXIS, self.accent)
 
     def _tick(self):
         now = time.time()
@@ -850,7 +856,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         dt, self.last_tick = min(0.1, now - self.last_tick), now
         was_split = self.gap >= 0.5
         if self.move_halves(now, dt) and self.isVisible() and not self.failed:
-            self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, self.theme.ask[0])
+            self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, "violet")
         self.fade = min(1.0, max(0.0, self.fade + dt * (-1 / 0.26 if self.closing else 1 / 0.4)))
         if self.closing:
             self.gap = max(self.gap, (self.SIDE - 8) * (1 - self.fade))
@@ -919,11 +925,6 @@ class AnswerCard(CardArt, Chat, QWidget):
 class App(Answers, QObject):
     later = Signal(object)
 
-    @property
-    def NO_AI(self):
-        return ("Install Ollama from ollama.com and start it, then get the model once with:\n"
-                f"ollama pull {self.cfg['prompt_model']}")
-
     def __init__(self):
         super().__init__()
         self.later.connect(lambda do: do(), Qt.ConnectionType.QueuedConnection)
@@ -942,6 +943,8 @@ class App(Answers, QObject):
         self.tray = self.panel = None
         self.paused = False
         self.keys = QTimer(self, interval=20, timeout=lambda: self.hotkey.poll())
+        self.shortcut = None
+        self.shortcuts = QTimer(self, interval=30, timeout=lambda: self.shortcut and self.shortcut.poll())
         self.waiter = QTimer(self, singleShot=True, timeout=self._start)
         self._use_settings()
 
@@ -973,6 +976,8 @@ class App(Answers, QObject):
         if "listening_style" in changes or "theme" in changes:
             self.popup.hide_popup()
             self.popup = self.make_popup(self.cfg, self.recorder, self.effects)
+        if {"names", "known_names"} & set(changes):
+            self.transcriber.learn(self.cfg)
         if "engine" in changes or ("model" in changes and self.cfg["engine"] == "whisper"):
             self.load_model()
         if self.panel:
@@ -995,6 +1000,11 @@ class App(Answers, QObject):
             log.error("%s; using the usual keys", err)
             cfg.update(system.HOTKEYS)
             self.hotkey = system.Hotkey({"dictate": cfg["hotkey"], "prompt": cfg["prompt_hotkey"]}, *actions)
+        try:
+            self.shortcut = system.Shortcut(cfg["panel_hotkey"], self.open_panel) if cfg["panel_hotkey"] else None
+        except (ValueError, AttributeError) as err:
+            log.error("no shortcut for the control panel: %s", err)
+            self.shortcut = None
         self.card.reply.setPlaceholderText(f"Reply to {rush.NAME}" + (
             f", or hold {system.label(cfg['prompt_hotkey'])}" if cfg["prompt_hotkey"] else ""))
         self._fill_menu()
@@ -1174,7 +1184,7 @@ class App(Answers, QObject):
         for line in (self.state, self.dictate_key, self.ask_key):
             line.setEnabled(False)
         menu.addSeparator()
-        menu.addAction("Control panel\u2026", self.open_panel)
+        self.panel_line = menu.addAction("Control panel\u2026", self.open_panel)
         menu.addSeparator()
         self.switches = {}
 
@@ -1205,6 +1215,8 @@ class App(Answers, QObject):
 
     def _fill_menu(self):
         if self.tray:
+            key = self.cfg["panel_hotkey"] if self.shortcut else ""
+            self.panel_line.setText("Control panel\u2026" + (f"   ({system.label(key)})" if key else ""))
             self.dictate_key.setText(f"Dictate: hold {system.label(self.cfg['hotkey'])}")
             self.ask_key.setText(f"Ask {rush.NAME}: hold {system.label(self.cfg['prompt_hotkey'])}")
             self.ask_key.setVisible(bool(self.cfg["prompt_hotkey"]))
@@ -1245,6 +1257,7 @@ class App(Answers, QObject):
         self.watch = QTimer(self, interval=1000, timeout=self._look_around)
         self.watch.start()
         self.keys.start()
+        self.shortcuts.start()
         QTimer.singleShot(0, self._started)
 
     def _started(self):

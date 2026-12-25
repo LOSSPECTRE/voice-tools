@@ -1,4 +1,4 @@
-"""Draw the items of the themes that don't have the sword: an axe, a spell book, a whale, a crown, the yin-yang,
+"""Draw the items of the themes that don't have the sword: a dragon, a spell book, a whale, a crown, the yin-yang,
 a samurai helmet and the KaizenAI sign.
 
     venv/bin/python assets/make_items.py [NAME ...]
@@ -19,7 +19,7 @@ from make_sword import glow
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H, MIDDLE = 1356, 384, 186
-CUT = 670  # where they break: the middle of everything but the axe
+CUT = 670  # where they break: their middle
 FINE = 2  # drawn this much bigger, then shrunk
 LIGHT = np.array((-0.42, -0.91))
 RED, HOT = np.array((0.92, 0.05, 0.12)), np.array((1.0, 0.52, 0.46))
@@ -236,32 +236,6 @@ class Picture:
         print(name)
 
 
-def shaft(p, end, grip=(470, 610), r=13):
-    """The long handle of the axe, with a spike at its left end."""
-    p.rod(120, end, r)
-    p.rod(*grip, r + 0.5, wrap=True)
-    for x in (*grip, 300, 760):
-        p.ring(x, r + 5)
-    p.ring(130, r + 5, 16)
-    p.metal("M62 186L112 172L126 170L126 202L112 200Z", 6, "steel", lambda x, y: 1.1 - (x - 62) / 60)
-    p.energy([[(146, 187), (285, 184)], [(316, 184), (455, 188)], [(625, 188), (745, 184)]], width=1.7)
-
-
-def axe(p):
-    shaft(p, 1080)
-    p.metal("M1040 166L1088 162L1100 172L1214 186L1100 200L1088 210L1040 206Z", 7, "steel", lambda x, y: (x - 1130) / 70)
-    blade = ("M946 178C944 152 930 128 898 112C878 102 856 98 834 100C846 78 858 60 880 44C876 58 880 66 888 68"
-             "C920 28 1044 28 1076 68C1084 66 1088 58 1084 44C1106 60 1118 78 1130 100C1108 98 1086 102 1066 112"
-             "C1034 128 1020 152 1018 178Z")
-    for path in (blade, flip(blade)):
-        up = path is blade
-        inner = p.metal(path, 15, "dark", lambda x, y, up=up: 1.25 - ((y - 36) if up else (336 - y)) / 34)
-        lines = [[(982, 160), (978, 110), (984, 74)], [(978, 118), (930, 92), (896, 84)], [(980, 118), (1034, 92), (1068, 84)]]
-        p.energy([[(x, y if up else 2 * MIDDLE - y) for x, y in line] for line in lines], inner)
-    p.metal("M920 166L1044 166L1058 186L1044 206L920 206L906 186Z", 7, "steel")
-    p.gem(982, 186, 22, 28)
-
-
 def mirror(path):
     """The same shape on the other side of the cut."""
     turn = [0]
@@ -353,6 +327,44 @@ def yinyang(p):
     p.put(where, (0.03, 0.03, 0.05), there)
 
 
+def dragon(p):
+    """A dragon from the front, with its wings spread."""
+    for side in (str, mirror):
+        wing = ("M622 196C588 150 540 112 478 88C364 84 250 106 142 160C204 160 244 176 264 204C234 220 214 242 200 272"
+                "C250 256 300 258 338 282C342 304 354 326 374 346C398 308 436 286 486 282C530 280 574 272 616 252Z")
+        skin = p.metal(side(wing), 7, "dark", lambda x, y: 0.35 + (y - 200) / 90)
+        at = lambda x, y, side=side: (x if side is str else 2 * CUT - x, y)  # noqa: E731
+        p.energy([[at(*q) for q in line] for line in (
+            [(596, 232), (520, 200), (470, 150)], [(520, 200), (430, 236), (360, 268)], [(430, 236), (400, 190), (408, 130)],
+            [(360, 190), (300, 206), (250, 238)], [(340, 130), (290, 156), (222, 162)], [(560, 262), (540, 226)])], skin, 1.35)
+        for bone in ("M622 206C590 160 542 120 474 80L462 92C520 130 566 172 600 226Z",
+                     "M486 84C370 72 244 98 128 162C250 118 370 100 478 100Z", "M474 90C370 130 270 190 196 282C286 204 380 146 484 100Z",
+                     "M472 92C420 170 384 256 374 358C402 262 440 178 488 98Z", "M470 78C462 60 446 46 424 40C444 58 450 74 452 96L482 104Z"):
+            p.metal(side(bone), 5, "steel", lambda x, y: (y - 250) / 80)
+    p.metal("M632 226C616 270 632 316 670 372C708 316 724 270 708 226Z", 9, "dark", lambda x, y: (y - 270) / 60)
+    for k in range(3):  # scales on its chest
+        y, w = 262 + 26 * k, 30 - 8 * k
+        p.metal(f"M{670 - w} {y}L670 {y + 9}L{670 + w} {y}L670 {y + 26}Z", 4, "steel")
+    for side in (str, mirror):
+        for horn in ("M648 92C606 84 576 58 566 10C592 42 624 56 664 66Z", "M626 132C590 134 560 118 542 86C546 130 578 160 628 164Z",
+                     "M630 176C606 182 586 178 566 164C578 192 604 204 636 202Z"):
+            p.metal(side(horn), 6, "steel", lambda x, y: (62 - y) / 60, bright=1.12)
+    skull = ("M670 44L704 74L738 116C738 148 718 166 716 190C714 226 700 254 670 266C640 254 626 226 624 190"
+             "C622 166 602 148 602 116L636 74Z")
+    inner = p.metal(skull, 11, "dark", lambda x, y: 0.3 * (y > 220))
+    p.energy([[(670, 76), (668, 112), (672, 140)], [(668, 104), (640, 92)], [(671, 112), (700, 94)]], inner, 1.5)
+    p.metal("M670 132L684 176L690 226L670 240L650 226L656 176Z", 6, "steel")
+    for side in (str, mirror):
+        p.metal(side("M664 164L650 138L604 112L612 144L650 172Z"), 6, "steel", bright=1.1)
+        where, there = p.mask(lambda cr: (shape(cr, side("M614 150L652 178L648 188C630 186 618 172 614 150Z")), cr.fill()))
+        p.put(where, (0.02, 0.01, 0.02), there)
+        x = lambda q, side=side: q if side is str else 2 * CUT - q  # noqa: E731
+        p.energy([[(x(621), 162), (x(645), 181)]], None, 2.2)
+        p.energy([[(x(655), 222), (x(661), 230)]], None, 1.6)
+        p.metal(side("M646 236L662 246L652 276Z"), 3, "pearl")
+    p.gem(670, 96, 11, 15)
+
+
 GOLD, LACQUER = (1.12, 0.80, 0.26), (1.5, 0.10, 0.13)
 
 
@@ -423,7 +435,7 @@ def kaizen(p):
     p.put(where, np.broadcast_to(colour, big.shape), cover)
 
 
-ALL = {"axe": axe, "book": book, "whale": whale, "crown": crown, "yinyang": yinyang, "kabuto": kabuto, "kaizen": kaizen}
+ALL = {"dragon": dragon, "book": book, "whale": whale, "crown": crown, "yinyang": yinyang, "kabuto": kabuto, "kaizen": kaizen}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:

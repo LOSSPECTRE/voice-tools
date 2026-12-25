@@ -26,12 +26,17 @@ HOTKEYS = {"hotkey": "rightalt", "prompt_hotkey": "rightcmd+rightalt"} if MAC el
           {"hotkey": "rightctrl", "prompt_hotkey": "leftctrl+rightctrl"}
 # What the control panel offers; "" is off. Any other of the keys above can be pressed there.
 KEYS = ["rightalt", "rightcmd", "leftctrl", "fn", "leftctrl+leftalt"] if MAC else ["rightctrl", "leftctrl", "leftctrl+leftalt"]
+PANEL_KEYS = ["ctrl+alt+p", "ctrl+alt+o", "ctrl+alt+k", "ctrl+shift+f9", ""]  # pressed together, not held
 AI_KEYS = ["rightcmd+rightalt", "rightcmd", "fn", "leftctrl+rightalt", ""] if MAC else ["leftctrl+rightctrl", "rightalt", ""]
 pause = 0.003  # seconds between the letters it types (key_delay_ms)
 
 
+EITHER = {"ctrl": "Control", "alt": "Option", "shift": "Shift", "cmd": "Command"} if MAC else \
+         {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "cmd": "Windows"}  # left or right
+
+
 def label(spec):
-    return " + ".join(LABELS.get(k, k) for k in spec.split("+"))
+    return " + ".join(LABELS.get(k) or EITHER.get(k) or k.upper() for k in spec.split("+"))
 
 
 if MAC:
@@ -40,6 +45,9 @@ if MAC:
     CODES = {"leftctrl": 59, "rightctrl": 62, "leftalt": 58, "rightalt": 61, "leftcmd": 55, "rightcmd": 54,
              "leftshift": 56, "rightshift": 60, "fn": 63}
     ESCAPE = 53
+    PLAIN = dict(zip("asdfhgzxcv", range(10))) | dict(zip("bqweryt", range(11, 18))) | {
+        "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "f1": 122, "f2": 120, "f3": 99,
+        "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111}
     OTHERS = [c for c in range(127) if c not in CODES.values() and c != 57]  # 57: Caps Lock
 
     # Which side a modifier is on: IOLLEvent.h, NX_DEVICE...KEYMASK (Fn has only one)
@@ -141,6 +149,7 @@ elif WINDOWS:
     CODES = {"leftctrl": 0xA2, "rightctrl": 0xA3, "leftalt": 0xA4, "rightalt": 0xA5, "leftcmd": 0x5B, "rightcmd": 0x5C,
              "leftshift": 0xA0, "rightshift": 0xA1}
     ESCAPE = 0x1B
+    PLAIN = {c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz"} | {f"f{n}": 0x6F + n for n in range(1, 13)}
     # Not the mouse buttons (1-6), not the keys that mean "either Ctrl", and not typed text (0xE7)
     OTHERS = [c for c in range(8, 255) if c not in CODES.values() and c not in (0x10, 0x11, 0x12, 0xE7)]
 
@@ -178,6 +187,7 @@ elif WINDOWS:
 else:
     CODES, OTHERS, pretend, typed = {k: k for k in LABELS}, ["other"], set(), []
     ESCAPE = "esc"
+    PLAIN = {k: k for k in [*"abcdefghijklmnopqrstuvwxyz", *(f"f{n}" for n in range(1, 13))]}
 
     def _down(code):
         return code in pretend
@@ -265,6 +275,25 @@ class Hotkey:
         elif match != self.active:
             self.active = match
             self.on_mode(match)
+
+
+class Shortcut:
+    """Keys pressed together once, such as "ctrl+alt+p" (Ctrl and Alt on either side). Call poll() many times a second."""
+
+    def __init__(self, spec, do):
+        *names, last = spec.split("+")
+        if last not in PLAIN or not names or not set(names) <= set(EITHER):
+            raise ValueError(f"unknown shortcut: {spec}")
+        self.names, self.key, self.do, self.was = names, PLAIN[last], do, True
+
+    def poll(self):
+        if MAC:
+            _listen()
+        want = {name: any(_down(CODES[side + name]) for side in ("left", "right")) for name in EITHER}
+        now = _down(self.key) and all(want[name] == (name in self.names) for name in want)
+        if now and not self.was:
+            self.do()
+        self.was = now
 
 
 class Recorder:

@@ -1,4 +1,4 @@
-"""Everything that is drawn with cairo: the sword (or the other item of the theme), the frame of the answer box and the wave of light.
+"""Everything that is drawn with cairo: the sword (or the other item of the theme), and the frame of the answer box.
 
 These classes know nothing about windows, so the Ubuntu version (dictate.py, GTK) and the macOS and
 Windows version (desktop.py, Qt) share them.
@@ -42,10 +42,10 @@ class SwordArt:
     FADE = 0.36
     # The other items are cut at the same place. LIGHTS: their gems. SPAN: where their energy runs.
     # PERCH: how far above the middle line Rush stands, left of the cut
-    LIGHTS = {"sword": GEMS, "axe": GEMS[:1], "book": ((CUT, 26),), "whale": ((OX + 165, 13),), "crown": ((CUT, 26),)}
-    SPAN = {"book": (CUT - 165, CUT + 165), "whale": (OX + 118, OX + 575), "crown": (CUT - 215, CUT + 215),
+    LIGHTS = {"sword": GEMS, "dragon": ((CUT, 14),), "book": ((CUT, 26),), "whale": ((OX + 165, 13),), "crown": ((CUT, 26),)}
+    SPAN = {"dragon": (CUT - 262, CUT + 262), "book": (CUT - 165, CUT + 165), "whale": (OX + 118, OX + 575), "crown": (CUT - 215, CUT + 215),
             "yinyang": (CUT - 260, CUT + 260), "kabuto": (CUT - 255, CUT + 260), "kaizen": (CUT - 240, CUT + 240)}
-    PERCH = {"book": 37, "whale": 42, "kabuto": 10, "kaizen": 37}
+    PERCH = {"dragon": 47, "book": 37, "whale": 42, "kabuto": 10, "kaizen": 37}
     # How the strands of energy wind around the blade: how often each one turns
     STRANDS = {"storm": (15, 10.5, 19), "void": (), "tide": (5.5, 4.2, 7.5), "fire": (), "frost": (), "balance": (), "bloom": (), "rise": ()}
 
@@ -136,8 +136,8 @@ class SwordArt:
 
     @classmethod
     def middle(cls, theme):
-        """What belongs in the middle of a window: the sword and the axe are longer on the right of their cut."""
-        return 419 if theme.item in ("sword", "axe") else cls.CUT
+        """What belongs in the middle of a window: the sword is longer on the right of its cut."""
+        return 419 if theme.item == "sword" else cls.CUT
 
     @classmethod
     def perch(cls, theme):
@@ -188,7 +188,7 @@ class SwordArt:
         self.power += (want - self.power) * min(1.0, dt * (14 if want > self.power else 4))
         self.flow += dt * (3 + 7 * self.power)
         if self.hit_at and not self.closing:
-            self.sparks.rise(dt, self.power, *self.span(self.theme), self.AXIS)
+            self.sparks.rise(dt, self.power, *self.span(self.theme), self.AXIS, self.accent == self.VIOLET)
         self.sparks.step(dt, self.AXIS)
         # Lightning: new shapes many times a second
         if now - self.bolts_at > 0.07:
@@ -280,6 +280,8 @@ class SwordArt:
             dy, turn = -11 * apart * abs(math.sin(t * 7 + side)), side * 0.05 * apart
         elif self.theme.style == "frost":  # they shiver
             dx, dy = dx + 1.6 * min(1, 3 * apart) * math.sin(t * 61 + side), 1.2 * min(1, 3 * apart) * math.sin(t * 53)
+        if self.accent == self.VIOLET:  # for the AI they close like two doors
+            dy, turn = dy * 0.4 + 9 * apart, turn * 0.4 + side * 0.13 * apart
         cr.translate(self.CUT + dx, self.AXIS + dy)
         cr.rotate(turn)
         cr.translate(-self.CUT, -self.AXIS)
@@ -325,9 +327,35 @@ class SwordArt:
 
     # ----- the energy of each style, behind and in front of the blade
 
+    def _orbit(self, cr, front, colour, core, shown):
+        """Three lights that circle around the item while the AI is asked. Dictation doesn't have them."""
+        start, end = self.span(self.theme)
+        x, wide = (start + end) / 2, min((end - start) / 2 + 34, 330)
+        for k in range(3):
+            head = -self.flow * 0.62 + k * math.tau / 3
+            lean = (0.10, -0.12, 0.0)[k]
+            for i in range(16):
+                a, b = head + 0.055 * i, head + 0.055 * (i + 1)
+                if (math.sin(a) > 0) != front:
+                    continue
+                left = (1 - i / 16) ** 1.5 * (0.45 + 0.55 * self.power) * shown
+                cr.move_to(x + wide * math.cos(a), self.AXIS + 50 * math.sin(a) + lean * wide * math.cos(a))
+                cr.line_to(x + wide * math.cos(b), self.AXIS + 50 * math.sin(b) + lean * wide * math.cos(b))
+                for w, c, alpha in ((8, colour, 0.25), (3.4, colour, 0.8), (1.5, core, 1)):
+                    cr.set_line_width(w * (1 - 0.5 * i / 16))
+                    cr.set_source_rgba(*c, alpha * left)
+                    cr.stroke_preserve()
+                cr.new_path()
+            if (math.sin(head) > 0) == front:
+                px, py = x + wide * math.cos(head), self.AXIS + 50 * math.sin(head) + lean * wide * math.cos(head)
+                self._light(cr, px, py, 17, colour, 0.9 * shown)
+                self._light(cr, px, py, 7, core, shown)
+
     def _behind(self, cr, colour, core, now, since):
         style, power = self.theme.style, self.power
         gem, shown = self.CUT, ease(since / 0.5)
+        if self.hue == "violet":
+            self._orbit(cr, False, colour, core, shown)
         if style == "void":  # a magic circle turns behind the book
             r = (80 + 12 * power) * (0.6 + 0.4 * shown)
             self._sigil(cr, gem, self.AXIS, r, self.flow * 0.13, colour, core, (0.30 + 0.6 * power) * shown)
@@ -431,6 +459,8 @@ class SwordArt:
 
     def _in_front(self, cr, colour, core, now, since):
         style, shown = self.theme.style, ease(since / 0.5)
+        if self.hue == "violet":
+            self._orbit(cr, True, colour, core, shown)
         if style == "void":  # runes rise out of the pages
             for i in range(12):
                 up = (now * 0.42 + i * 0.618) % 1
@@ -445,6 +475,14 @@ class SwordArt:
                 points = [(x + out * u * u + out * u, y - high * math.sin(math.pi * 0.72 * u)) for u in (j / 8 for j in range(9))]
                 if blow > 0.05:
                     self._glow_line(cr, points, colour, core, 0.8 * blow, 1.1)
+        elif style == "fire":  # the eyes of the dragon burn, and so does its breath
+            for side in (-1, 1):
+                self._light(cr, self.CUT + side * 18, self.AXIS - 7, 9 + 9 * self.power, core, (0.4 + 0.5 * self.power) * shown)
+            for k in range(9):
+                go = (now * 1.5 + k / 9) % 1
+                out = 0.5 * math.sin(k * 2.4) * go
+                self._light(cr, self.CUT + 46 * out, self.AXIS + 34 + 58 * go, 5 + 15 * go, core if go < 0.35 else colour,
+                            0.75 * (1 - go) * self.power * shown)
         elif style == "bloom":  # the eyes of the mask burn
             for side in (-1, 1):
                 x = self.CUT + side * 20
@@ -502,15 +540,16 @@ class SwordArt:
         cr.new_path()
 
     def _flames(self, cr, colour, core, shown):
-        """Tongues of fire along the back of the axe."""
-        n, reach = 38, self.OX + 575 - self.TIP
+        """Tongues of fire along the back of the dragon."""
+        start, end = self.span(self.theme)
+        n, reach = 38, end - start
         for size, c, a in ((1.0, colour, 0.5), (0.55, core, 0.75)):
             for i in range(n):
                 u = (i + 0.5) / n
                 lick = 0.55 + 0.45 * math.sin(self.flow * 1.9 + i * 1.7) * math.sin(self.flow * 1.13 + i * 0.6)
                 high = (15 + 46 * self.power) * lick * math.sin(math.pi * min(1, u * 0.9 + 0.08)) ** 0.5 * size * shown
-                x, wide = self.TIP + reach * u, 11 * (0.6 + 0.4 * size)
-                y = self.AXIS + 8 - self._back(x)
+                x, wide = start + reach * u, 11 * (0.6 + 0.4 * size)
+                y = self.AXIS + 8 - min(self._back(x - 5), self._back(x), self._back(x + 5))  # its foot is behind the item
                 high = min(high, max(0, y - 14))
                 sway = 7 * math.sin(self.flow * 1.3 + i * 0.9) + high * 0.22
                 fire = cairo.LinearGradient(0, y - 8, 0, y - 10 - high)
@@ -714,7 +753,8 @@ class CardArt:
 
     WIDTH = 540  # the card, without its shadow
     PAD = 16     # see-through room around the card for the shadow
-    LIFT = 56    # more of it above, for the sword that sticks out and Rush, who stands on it
+    LIFT = 70    # more of it above, for the sword that sticks out and Rush, who stands on it
+    RAISE = {"dragon": 17}  # its head would hang over the question
     RUSH_X = -76  # where he stands, from the middle of the box: on the blade, left of the cut
     BLADE = 0.56  # size of the sword compared with the listening box
     SIDE = 58    # more room left and right, for the halves when they are apart
@@ -735,7 +775,7 @@ class CardArt:
         """Moves the two halves and what flies off the sword. Returns True at the moment the halves meet."""
         if self.animated():
             if self.busy:
-                self.sparks.rise(dt, 0.45, *SwordArt.span(self.theme), SwordArt.AXIS)
+                self.sparks.rise(dt, 0.45, *SwordArt.span(self.theme), SwordArt.AXIS, True)
             self.sparks.step(dt, SwordArt.AXIS)
         if self.closing:
             pass  # _fade moves the halves
@@ -862,6 +902,7 @@ class CardArt:
             cr.fill()
         draw_gem(cr, mx, my, 7.5, beat, 16, self.theme)
         if self.art:
+            y -= self.RAISE.get(self.theme.item, 0)
             self._draw_sword(cr, x + w / 2, y, colour, core, beat, flash, now)
         self.rush.draw(cr, x + w / 2 + self.RUSH_X, y - SwordArt.perch(self.theme) * self.BLADE if self.art else y, beat)
         met = now - self.hit_at
@@ -935,58 +976,3 @@ class CardArt:
         cr.scale(k, k)
         self.sparks.draw(cr, colour, core)
         cr.restore()
-
-
-class WaveArt:
-    """A wave of coloured light over the whole screen, computed at a quarter of the size."""
-
-    SMALL = 4
-    TIME = 1.0  # seconds to cross the screen
-
-    def spread(self, x, y, width, height, colour, style="storm"):
-        """x, y: where it starts, on a screen of width x height. style: the shape of the wave."""
-        self.w, self.h = math.ceil(width / self.SMALL), math.ceil(height / self.SMALL)
-        down, across = np.ogrid[:self.h, :self.w]
-        cx, cy = x / self.SMALL, y / self.SMALL
-        self.far = np.sqrt((across - cx) ** 2 + (down - cy) ** 2).astype(np.float32) * self.SMALL
-        self.style = style
-        angle = np.arctan2(down - cy, across - cx).astype(np.float32) if style in ("void", "fire", "balance", "bloom") else 0
-        grown = np.minimum(1, self.far / 260)  # a circle at first, its own shape further out
-        if style == "void":  # a whirl
-            self.far += grown * 75 * np.sin(3 * angle + self.far / 170)
-        elif style == "fire":  # a ragged front
-            self.far += grown * (26 * np.sin(9 * angle) + 18 * np.sin(23 * angle + 1) + 10 * np.sin(47 * angle + self.far / 60))
-        elif style == "balance":  # two arms that chase each other
-            self.far += grown * 60 * np.sin(2 * angle + self.far / 210)
-        elif style == "bloom":  # a flower with five petals
-            self.far -= grown * 80 * (np.abs(np.cos(2.5 * angle)) ** 0.7 - 0.6)
-        elif style == "rise":  # it will be printed in dots
-            turned = ((across + down) * math.pi / 5, (across - down) * math.pi / 5)
-            self.dots = np.clip(1.6 * (np.cos(turned[0]) * np.cos(turned[1])) + 0.75, 0.12, 1.5).astype(np.float32)
-        elif style == "frost":  # six straight sides, like a crystal
-            sides = [np.abs((across - cx) * math.cos(a) + (down - cy) * math.sin(a)) for a in (0, math.pi / 3, 2 * math.pi / 3)]
-            self.far = (np.maximum.reduce(sides) * self.SMALL).astype(np.float32)
-        self.reach = float(self.far.max()) + 60
-        self.colour = colour
-
-    def picture(self, x):
-        """The wave when it has done x (0..1) of its way, as a small cairo picture."""
-        front = self.reach * (1 - (1 - x) ** 1.6)
-        d = self.far - front  # below 0: the wave has already passed here
-        light = 0.50 * np.exp(-(d / np.where(d > 0, 20, 34)) ** 2)        # the crest
-        light += np.where(d < 0, 0.24 * np.exp(np.minimum(d, 0) / 210), 0)  # the glow it leaves behind
-        for k in range(1, 5 if self.style == "tide" else 2):              # a smaller second ring, or many ripples
-            light += 0.20 / (k + 0.25) * np.exp(-((d + (80 if self.style == "tide" else 150) * k) / 30) ** 2)
-        light *= min(1.0, x * 12) * (1 - x) ** 0.8
-        if self.style == "rise":
-            light *= self.dots
-        light += 0.07 * math.exp(-7 * x)                                  # the whole screen, for a blink
-        r, g, b = self.colour
-        pixels = np.empty((self.h, self.w, 4), np.uint8)  # blue, green, red, alpha; times alpha
-        for i, c in enumerate((b, g, r, 1)):
-            pixels[..., i] = light * (255 * c)
-        if self.style == "balance":  # a black wave follows the white one
-            dark = 0.42 * np.exp(-((d + 95) / 38) ** 2) * min(1.0, x * 12) * (1 - x) ** 0.8
-            pixels[..., 3] = 255 * np.minimum(1, light + dark)
-        self.pixels = pixels  # cairo uses this memory: keep it alive
-        return cairo.ImageSurface.create_for_data(pixels, cairo.FORMAT_ARGB32, self.w, self.h)

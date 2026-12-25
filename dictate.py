@@ -50,7 +50,9 @@ import rush  # noqa: E402
 from core import (DATA, DEFAULTS, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber,  # noqa: E402,F401
                   clean_prompt, load_config, log, log_audio_stats, md_to_plain, save_wav)
 import themes  # noqa: E402
-from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease  # noqa: E402,F401
+import swordart  # noqa: E402
+from screens import ScreenArt  # noqa: E402
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease  # noqa: E402,F401
 
 
 
@@ -256,13 +258,15 @@ class Hotkey(threading.Thread):
     switches mode (Right Ctrl, then Left Ctrl -> prompt); any other key cancels.
     """
 
-    def __init__(self, bindings, on_down, on_mode, on_up, on_cancel, on_keyboard_found=None, on_escape=None):
+    def __init__(self, bindings, on_down, on_mode, on_up, on_cancel, on_keyboard_found=None, on_escape=None,
+                 shortcuts=None):
         super().__init__(daemon=True)
         self.bindings = {name: parse_hotkey(spec) for name, spec in bindings.items()}
         self.binding_keys = {name: frozenset().union(*g) for name, g in self.bindings.items()}
         self.hot = frozenset().union(*self.binding_keys.values())  # every key of every hotkey
         self.on_down, self.on_mode, self.on_up, self.on_cancel = on_down, on_mode, on_up, on_cancel
         self.on_keyboard_found, self.on_escape = on_keyboard_found, on_escape
+        self.shortcuts = {spec: (parse_hotkey(spec), do) for spec, do in (shortcuts or {}).items()}  # pressed once, not held
         self.devices = {}  # fd -> InputDevice
         self.pressed = set()
         self.state = "idle"  # idle | held | blocked
@@ -365,8 +369,12 @@ class Hotkey(threading.Thread):
                     self.state = "idle"
             mode = self.active
             escape = value and self.pressed == {E.KEY_ESC}
+            pressed = [do for groups, do in self.shortcuts.values() if value and len(self.pressed) == len(groups)
+                       and all(self.pressed & g for g in groups)]
         if escape and self.on_escape:
             self.on_escape()
+        for do in pressed:
+            do()
         if event == "down":
             self.on_down(mode)
         elif event == "mode":
@@ -420,8 +428,8 @@ def animations_on():
 
 # --------------------------------------------------------------------------- sound and light
 
-class ScreenWave(WaveArt, Gtk.Window):
-    """A see-through wave of coloured light that spreads over the whole screen. Clicks pass
+class ScreenWave(ScreenArt, Gtk.Window):
+    """The see-through effect of the theme over the whole screen. Clicks pass
     through it. It is computed at a quarter of the size and enlarged, which is soft and fast."""
 
     def __init__(self):
@@ -436,13 +444,13 @@ class ScreenWave(WaveArt, Gtk.Window):
         self.tick_id = None
         self.t0 = 0.0
 
-    def start(self, x, y, colour, style="storm"):
-        """x, y: where on the screen it starts. style: its shape, from the theme."""
+    def start(self, x, y, colours, style="storm", asking=False):
+        """x, y: where on the screen it starts. colours, style: from the theme."""
         if not self.works or not animations_on():
             return
         display = Gdk.Display.get_default()
         area = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
-        self.spread(x - area.x, y - area.y, area.width, area.height, colour, style)
+        self.spread(x - area.x, y - area.y, area.width, area.height, colours, style, asking)
         self.t0 = time.time()
         self.resize(area.width, area.height)
         self.set_size_request(area.width, area.height)
@@ -504,11 +512,12 @@ class Effects:
             self.playing.terminate()
         self.playing = None
 
-    def wave(self, x, y, colour):
+    def wave(self, x, y, accent):
+        """accent: "red" for dictation, "violet" for asking the AI."""
         if self.wave_on:
             if self.window is None:
                 self.window = ScreenWave()
-            self.window.start(x, y, colour, self.theme.style)
+            self.window.start(x, y, self.theme.colours[accent], self.theme.style, accent == "violet")
 
 
 # --------------------------------------------------------------------------- popup
@@ -787,7 +796,7 @@ class SwordPopup(SwordArt, Popup):
     def on_hit(self):
         if self.effects:
             x0, y0 = self.get_position()
-            self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.theme.colours[self.accent][0])
+            self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.accent)
 
     def _draw(self, _w, cr):
         self.paint(cr)
@@ -1815,7 +1824,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             if self.effects and not self.failed and self._shows_box():
                 x0, y0 = self.get_position()
                 self.effects.wave(x0 + self._cut_x(), y0 + self.content.get_allocated_height() / 2,
-                                  self.theme.ask[0])
+                                  "violet")
         self._move_rush(dt, now)
         if moving:
             self._shape()
@@ -1944,8 +1953,15 @@ class App(Answers):
         self.card = None
         self.answer_stream = None
         self.ready_text = f"Dictation ready: hold {hotkey_label(spec)}"
+        shortcuts = {}
+        if self.cfg["panel_hotkey"]:
+            try:
+                parse_hotkey(self.cfg["panel_hotkey"])
+                shortcuts[self.cfg["panel_hotkey"]] = self.open_panel
+            except ValueError as err:
+                log.error("%s; no shortcut for the control panel", err)
         self.hotkey = Hotkey(bindings, self.on_down, self.on_mode, self.on_up, self.on_cancel,
-                             self.on_keyboard_found, self.on_escape)
+                             self.on_keyboard_found, self.on_escape, shortcuts)
         self.mode = "dictate"
         try:
             self.typer = Typer(self.cfg, self.hotkey)
@@ -1972,6 +1988,12 @@ class App(Answers):
         """The box doesn't have the keyboard focus, so it would never hear of this key itself."""
         if self.card:
             self.ui(self.card.escape)
+
+    @staticmethod
+    def open_panel():
+        """The panel is a program of its own; if it is open already, it comes to the front."""
+        subprocess.Popen([os.path.join(HERE, "dictation"), "panel"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def on_down(self, mode):
         # Wait a moment before switching the microphone on: if another key follows

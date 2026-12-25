@@ -1,0 +1,256 @@
+# Well-known names that speech recognition often spells wrong. names.py puts them right by their sound.
+# One per line. After "=": how it sounds, if the spelling doesn't show it (several, with commas between them).
+# Film, television and music
+Shah Rukh Khan = shah rook khan, shah ruk kaan
+Salman Khan
+Aamir Khan = ahmir khan
+Saif Ali Khan = safe ali khan
+Amitabh Bachchan = amitab bachan, amitaab buchun
+Abhishek Bachchan = abishek bachan
+Aishwarya Rai = ashwarya rye, aishwaria rai
+Deepika Padukone = deepika padukonay, dipika padukon
+Priyanka Chopra = prianka chopra
+Alia Bhatt = aaliya but, alia bat
+Ranbir Kapoor = runbeer kapoor
+Ranveer Singh = runveer sing
+Hrithik Roshan = rithik roshan, ritik roshan
+Akshay Kumar = akshai kumar
+Ajay Devgn = ajay devgan
+Katrina Kaif = katrina kaif, katreena kafe
+Kareena Kapoor = karina kapoor
+Anushka Sharma
+Sushant Singh Rajput = sushant sing rajput
+Kajol Devgn = kajol devgan
+Madhuri Dixit = madhuri dikshit
+Rajinikanth = rajnikant, rajinikant
+Prabhas = prubhas
+Allu Arjun = aloo arjun, allu arjoon
+Mahesh Babu
+Vijay Sethupathi = vijay setupati
+Samantha Ruth Prabhu = samantha ruth prabu
+Rashmika Mandanna = rashmika mandana
+A. R. Rahman = a r rahman, ar rahman
+Arijit Singh = arijit sing, arijeet sing
+Lata Mangeshkar = lata mangeshkar, luta mungeshkar
+Diljit Dosanjh = diljit dosanj
+S. S. Rajamouli = s s rajamouli, ss rajamauli
+Timothee Chalamet = timothy shalamay, timotay shalamay
+Zendaya = zendaya, zendeya
+Saoirse Ronan = sersha ronan, seersha ronan
+Leonardo DiCaprio = leonardo dicaprio, leonardo de caprio
+Joaquin Phoenix = wakeen phoenix, hwakeen phoenix
+Keanu Reeves = keyanu reeves, kiano reeves
+Scarlett Johansson = scarlet johanson, scarlet yohansson
+Arnold Schwarzenegger = arnold shwortsenegger, arnold swartzenegger
+Matthew McConaughey = matthew mcconahay
+Jake Gyllenhaal = jake jillenhall
+Benedict Cumberbatch
+Chiwetel Ejiofor = chuwetel edgeofor
+Lupita Nyong'o = lupita nyongo, lupita niongo
+Gal Gadot = gal gadott, gal gado
+Ana de Armas
+Pedro Pascal
+Florence Pugh = florence pew
+Margot Robbie = margo robbie
+Cillian Murphy = killian murphy
+Christopher Nolan
+Quentin Tarantino = quentin tarantino, kwentin tarantino
+Denis Villeneuve = denny vilnuv, denis villenoov
+Hayao Miyazaki = hayo miyazaki
+Bong Joon-ho = bong joon ho
+Beyonce = beyonsay, beyonsey
+Rihanna = rianna, reeanna
+Billie Eilish = billy eyelish, billy ilish
+Dua Lipa = dooa leepa, dua leapa
+Ariana Grande = ariana granday
+Shakira
+Rosalia = rosaleea
+Olivia Rodrigo
+Sabrina Carpenter
+Ed Sheeran = ed sheeran, ed shearan
+The Weeknd = the weekend
+Kendrick Lamar
+Travis Scott
+Kanye West = conyay west, kanyay west
+Tupac Shakur = two pac shakoor, tupak shakur
+XXXTentacion = ex ex ex tentacion, x x x tentacion
+Jungkook = jung kook, jong cook
+Kim Taehyung = kim tay hyung
+Park Jimin = park jimmin
+Lisa Manobal
+Freddie Mercury = freddy mercury
+Ludwig van Beethoven = ludwig van baytoven
+Wolfgang Amadeus Mozart = wolfgang amadeus motsart
+Johann Sebastian Bach = yohan sebastian bakh
+Frederic Chopin = frederic shopan
+Tchaikovsky = chaikovsky
+# Sport
+Virat Kohli = virat koli, viraat kohlee
+Rohit Sharma
+Sachin Tendulkar = sachin tendulkar, suchin tendulkar
+MS Dhoni = m s dhoni, m s doni
+Jasprit Bumrah = jaspreet bumra
+Hardik Pandya = hardik pandia
+Rishabh Pant = rishab punt, rishub pant
+Shubman Gill = shubman gill, shoobman gill
+Ravindra Jadeja
+Babar Azam = babar azam, babur azzam
+Shaheen Afridi = shaheen afreedi
+Shahid Afridi = shaheed afreedi
+Shoaib Akhtar = shoaib actar, shoib akhtar
+Wasim Akram
+Shakib Al Hasan = shakib al hassan
+Neeraj Chopra
+Saina Nehwal = sina nehwal
+P. V. Sindhu = p v sindu
+Cristiano Ronaldo = christiano ronaldo
+Lionel Messi = lionel messy, leonel messi
+Kylian Mbappe = killian mbappe, killian embappay
+Neymar Jr = naymar junior, neymar junior
+Neymar = naymar
+Erling Haaland = erling holland, erling haland
+Mohamed Salah = mohammed sala
+Kevin De Bruyne = kevin de bruyna, kevin de broyna
+Vinicius Junior = vinicius junior, vinisius junior
+Jude Bellingham
+Lamine Yamal = lameen yamal
+Robert Lewandowski = robert levandovski
+Luka Modric = luka modrich
+Karim Benzema = kareem benzema
+Zlatan Ibrahimovic = zlatan ibrahimovich
+Zinedine Zidane = zinedine zidan, zinadeen zidan
+Ronaldinho = ronaldeenyo, ronaldino
+Diego Maradona
+Pep Guardiola = pep gwardiola
+Jose Mourinho = jose mourinyo
+Bukayo Saka
+Son Heung-min = son hung min
+Sunil Chhetri = sunil chetri
+LeBron James = lebron james, lebrawn james
+Stephen Curry = steffen curry
+Giannis Antetokounmpo = yannis antetokumpo, yannis adetokunbo
+Nikola Jokic = nikola yokich
+Luka Doncic = luka donchich
+Novak Djokovic = novak jokovich
+Rafael Nadal = rafael nadal, rafa nadal
+Iga Swiatek = iga shviontek
+Khabib Nurmagomedov = habib nurmagomedov, kabeeb nurmagomedov
+Conor McGregor
+Muhammad Ali = mohammed ali
+Usain Bolt = you sane bolt
+Lewis Hamilton
+Max Verstappen = max vershtappen
+Ayrton Senna = airton senna
+# On the internet
+IShowSpeed = i show speed, eye show speed
+MrBeast = mister beast, mr beast
+PewDiePie = pew die pie, pewdy pie
+KSI = k s i
+Kai Cenat = kai senat, kai sinat
+CarryMinati = carry minati, kari minati
+Bhuvan Bam = boovan bam, buvan bam
+Ashish Chanchlani = ashish chanchlani
+Dhruv Rathee = droov rathi, dhruv rati
+Technical Guruji = technical gurugi
+Markiplier = markeplier
+Jacksepticeye = jack septic eye
+Khaby Lame = kabi lame, cabby lahm
+Andrew Huberman
+# Politics, business and history
+Narendra Modi = narendra modi, narendra mody
+Amit Shah = amit shaw, ameet shah
+Rahul Gandhi = rahul gandi
+Mahatma Gandhi = mahatma gandi
+Jawaharlal Nehru = jawaharlal neru
+Subhas Chandra Bose = subash chandra bose
+B. R. Ambedkar = b r ambedkar, br ambedkar
+A. P. J. Abdul Kalam = a p j abdul kalam, apj abdul kalam
+Imran Khan
+Benazir Bhutto = benazir buto
+Muhammad Ali Jinnah = mohammed ali jinna
+Nawaz Sharif = nawaz shareef
+Sheikh Hasina = shake hasina
+Muhammad Yunus = mohammed yunus, mohammed eunice
+Volodymyr Zelenskyy = volodimir zelensky
+Vladimir Putin
+Xi Jinping = she jin ping
+Kim Jong Un = kim jong oon
+Emmanuel Macron = emanuel macron
+Recep Tayyip Erdogan = rejep tayyip erdowan, rejep tayip erdogan
+Benjamin Netanyahu
+Mohammed bin Salman = mohammed bin salman
+Kamala Harris = comma la harris, kamala harris
+Barack Obama = barrack obama
+Elon Musk = elon musk, eelon musk
+Jeff Bezos = jeff bayzos
+Mark Zuckerberg = mark zuckerburg
+Satya Nadella = satya nadela, sattya nadella
+Sundar Pichai = sunder pichai, sundar pitchai
+Mukesh Ambani = mukesh umbani
+Gautam Adani = gotam adani
+Ratan Tata = ruttan tata
+Sam Altman = sam altman
+Jensen Huang = jensen hwang, jensen wong
+Satoshi Nakamoto
+Albert Einstein = albert einstine
+Srinivasa Ramanujan = srinivasa ramanujan, shrinivasa ramanujan
+Nikola Tesla
+Friedrich Nietzsche = friedrick neecha, frederick nietzsche
+Soren Kierkegaard = soren keerkegard, soren kirkegor
+Fyodor Dostoevsky = fyodor dostoyevsky
+Rabindranath Tagore = rabindranath tagor
+Genghis Khan = gengis khan, jengis khan
+Shah Jahan = shah juhan, shah jehan
+Mumtaz Mahal = mumtaz mehal
+Chhatrapati Shivaji Maharaj = chatrapati shivaji maharaj
+Salvador Dali = salvador dali
+Vincent van Gogh = vincent van go, vincent van goff
+Michelangelo = mikelangelo
+Leonardo da Vinci = leonardo da vinchy
+Frida Kahlo = freeda kahlo, frida callow
+Cleopatra
+Miyamoto Musashi = miyamoto musashi
+Oda Nobunaga = oda nobunaga
+# Places and food
+Hyderabad = hydrabad, hyderabaad
+Bengaluru = bangaluru
+Thiruvananthapuram = tiruvanantapuram
+Visakhapatnam = vishakapatnam
+Kathmandu = katmandu
+Reykjavik = rekyavik, raykyavik
+Kyiv = keev
+Machu Picchu = machu pichu
+Burj Khalifa = burj kalifa, birj kaleefa
+Taj Mahal = taj muhal
+Angkor Wat = anchor wat, ankor vat
+Hagia Sophia = haya sofia, hagia sofia
+Chichen Itza = chichen itza
+Biryani = biriyani, biryanee
+# Anime, games and stories
+Naruto Uzumaki
+Sasuke Uchiha = saskay uchiha, sasuke oocheeha
+Itachi Uchiha = itachi oocheeha
+Monkey D. Luffy = monkey d luffy
+Roronoa Zoro = roronoa zoro
+Goku = gokoo
+Satoru Gojo = satoru gojo
+Ryomen Sukuna = ryomen sukuna
+Tanjiro Kamado = tanjiro kamado
+Nezuko Kamado = nezuko kamado
+Eren Yeager = eren yaeger, aaron yeager
+Levi Ackerman = levi ackerman
+Hatsune Miku = hatsunay meeku
+Doraemon = doraemon, doray mon
+Pikachu = peekachoo
+Hermione Granger = hermiony granger
+Daenerys Targaryen = denaris targaryen, danerys targarian
+Genshin Impact = genshin impact, gension impact
+Minecraft
+Fortnite = fort night
+# Technology
+ChatGPT = chat g p t, chat gpt
+YouTube = you tube
+WhatsApp = whats app
+GitHub = git hub
+Ollama = olama, oh lama
+Ubuntu = ooboontoo

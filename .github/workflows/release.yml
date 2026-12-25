@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
     branches: [main]
-    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", "tests/test_desktop_panel.py", "tests/check_mac.py", ".github/workflows/release.yml"]
+    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", "tests/test_desktop_panel.py", "tests/test_names.py", "tests/test_ollama.py", "tests/check_mac.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -55,6 +55,8 @@ jobs:
           pip install --force-reinstall --no-deps wheels/numpy*.whl
       - run: python tests/test_desktop.py 2>&1 | tee -a log.txt
       - run: python tests/test_desktop_panel.py 2>&1 | tee -a log.txt
+      - run: python tests/test_names.py 2>&1 | tee -a log.txt
+      - run: python tests/test_ollama.py 2>&1 | tee -a log.txt
       - name: Real keys and typing on the Mac
         if: runner.os == 'macOS'
         run: python tests/check_mac.py 2>&1 | tee -a log.txt

@@ -17,10 +17,11 @@ import threading
 import time
 import urllib.request
 
+import core
 import dictate as d
 import rush
 import themes
-from dictate import E, GLib, Gdk, Gtk, Pango, cairo
+from dictate import E, GLib, Gdk, GdkPixbuf, Gtk, Pango, cairo
 from gi.repository import Gio
 
 HERE = d.HERE
@@ -30,6 +31,7 @@ AUTOSTART = os.path.expanduser("~/.config/autostart/voice-dictation.desktop")
 RIGHT_SIDE = {"right": 143, "top": 452}
 
 KEYS = ["rightctrl", "leftctrl", "rightalt", "ctrl+alt", "f8", "f9", "f10", "pause", "insert"]
+PANEL_KEYS = ["ctrl+alt+p", "ctrl+alt+o", "ctrl+alt+k", "ctrl+shift+f9", ""]  # pressed together, not held
 AI_KEYS = ["leftctrl+rightctrl", "rightalt", "f8", "f9", "f10", "pause", "insert", ""]
 
 CSS = """
@@ -56,6 +58,12 @@ CSS = """
 #panel button.main { background: #6A3FD1; border-color: #A78BFA; color: #FFFFFF; font-weight: 600; }
 #panel button.main:hover { background: #7D52E6; }
 #panel headerbar button { border-color: transparent; background: none; padding: 4px 8px; }
+#panel button, #panel combobox, #panel textview { font-size: 11pt; }
+#panel button.theme { padding: 6px; background: #14111B; border-color: #2C2738; font-size: 10pt; }
+#panel button.theme:hover { border-color: #6D4FC4; background: #1F1A29; }
+#panel button.theme.chosen { border-color: #A78BFA; background: rgba(139, 80, 255, 0.16); color: #FFFFFF; }
+#panel progressbar trough { background: #2A2536; border: none; min-height: 6px; border-radius: 3px; }
+#panel progressbar progress { background: #8B5CF6; border: none; min-height: 6px; border-radius: 3px; }
 #panel switch { background: #2A2536; border: 1px solid #4A4260; border-radius: 99px; }
 #panel switch:checked { background: #7A4BE8; border-color: #A78BFA; }
 #panel switch slider { background: #EDE8F8; border: none; border-radius: 99px; box-shadow: none; }
@@ -103,14 +111,21 @@ def write_config(changes, path=None):
 
 def check_keys(cfg):
     """A problem with the chosen keys, in words, or None."""
-    for key, name in (("hotkey", "dictation"), ("prompt_hotkey", "the AI")):
-        if cfg[key]:
+    for key, name in (("hotkey", "dictation"), ("prompt_hotkey", "the AI"), ("panel_hotkey", "this panel")):
+        if cfg.get(key):
             try:
                 d.parse_hotkey(cfg[key])
             except ValueError:
                 return f"The key for {name} is not one Linux knows."
     if cfg["prompt_hotkey"] and set(d.parse_hotkey(cfg["hotkey"])) == set(d.parse_hotkey(cfg["prompt_hotkey"])):
         return "Dictation and the AI need different keys."
+    if cfg.get("panel_hotkey"):
+        keys = frozenset().union(*d.parse_hotkey(cfg["panel_hotkey"]))
+        if keys <= d.MODIFIERS:
+            return "The keys for this panel need a letter or an F key too."
+        if len(d.parse_hotkey(cfg["panel_hotkey"])) == 1 and keys & frozenset().union(
+                *d.parse_hotkey(cfg["hotkey"]), *(d.parse_hotkey(cfg["prompt_hotkey"]) if cfg["prompt_hotkey"] else ())):
+            return "This panel needs a key of its own."
     return None
 
 
@@ -212,6 +227,89 @@ class PretendVoice:
         return max(0.0, 0.45 + 0.4 * math.sin(t * 5) * math.sin(t * 1.7))
 
 
+# --------------------------------------------------------------------------- the living picture
+
+class Banner(d.SwordArt, Gtk.DrawingArea):
+    """The item of the theme on the first page. One colour is for dictation, the other for asking Rush; a click swaps
+    them. It rests while another window is in use."""
+
+    SIZE = 0.72
+    RED, VIOLET = "red", "violet"
+    level = property(lambda self: 0.10 + 0.07 * math.sin(time.time() * 1.6))
+
+    def __init__(self):
+        super().__init__()
+        self.recorder = self  # SwordArt asks it for the level
+        self.mode, self.accent, self.next = "listening", self.RED, self.RED
+        self.vis, self.closing, self.last, self.timer = 0.0, False, time.time(), None
+        self.rush, self.since = rush.Rush(), 0.0
+        self.rush.SCALE = 1.5
+        self.reset()
+        self.set_size_request(-1, math.ceil(self.H * self.SIZE))
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.set_tooltip_text(f"One colour listens, the other asks {rush.NAME}. Click to swap them.")
+        self.connect("button-press-event", lambda *_: self.swap())
+        self.connect("draw", self._draw)
+        self.connect("map", lambda *_: self._appear())
+        self.connect("unmap", lambda *_: self._rest())
+
+    def wear(self, theme, art):
+        self.theme, self.art, self.sparks = theme, art, d.swordart.Sparks(theme.style)
+        self.rush.wear(theme.rush)
+        self.queue_draw()
+
+    def animated(self):
+        return d.animations_on()
+
+    def on_hit(self):
+        self.since = time.time()  # Rush jumps for joy
+
+    def swap(self):
+        self.next, self.closing = self.VIOLET if self.next == self.RED else self.RED, True
+
+    def _appear(self):
+        self.vis, self.last = 0.0, time.time()
+        self.start_join()
+        self.timer = self.timer or GLib.timeout_add(30, self._tick)
+
+    def _rest(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+
+    def _tick(self):
+        now = time.time()
+        dt, self.last = min(0.1, now - self.last), now
+        settled = self.vis == 1 and not self.closing and self.hit_at is not None and now - self.hit_at > 2
+        if settled and not self.get_toplevel().is_active():
+            return True
+        self.vis = min(1.0, max(0.0, self.vis + (-dt if self.closing else dt) / self.FADE))
+        self.advance(now, dt)
+        if self.closing and self.vis <= 0:
+            self.start_join()
+            self.closing, self.accent = False, self.next
+        self.rush.step(dt, "done", (now - self.since) % 11, self.gap > 2, not self.animated())
+        self.queue_draw()
+        return True
+
+    def _draw(self, _w, cr):
+        k = self.SIZE
+        cr.push_group()
+        cr.translate(round(self.get_allocated_width() / 2 - self.middle(self.theme) * k), 0)
+        cr.scale(k, k)
+        self.paint(cr)
+        cr.pop_group_to_source()
+        cr.paint()
+        if self.accent == self.VIOLET:
+            cr.push_group()
+            cr.translate(round(self.get_allocated_width() / 2 - self.middle(self.theme) * k), 0)
+            cr.scale(k, k)
+            self.rush.draw(cr, *((self.CUT, self.AXIS - 62) if self.theme.item == "yinyang" else (283, self.AXIS - self.perch(self.theme))), 0.5)
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(self.vis)
+        return False
+
+
 # --------------------------------------------------------------------------- window
 
 class Panel(Gtk.ApplicationWindow):
@@ -230,7 +328,9 @@ class Panel(Gtk.ApplicationWindow):
 
         self.saved = d.load_config()
         self.cfg = copy.deepcopy(self.saved)
-        self.theme = self.art = None
+        self.theme = self.look = self.art = self.banner = None
+        self.text = 1
+        self.pulling = None
         self._dress()
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
@@ -295,15 +395,22 @@ class Panel(Gtk.ApplicationWindow):
     def _dress(self):
         """The whole panel in the colours of the chosen theme, also before it is saved."""
         theme = themes.of(self.cfg)
+        look, text = themes.look(self.cfg), min(1.6, max(0.8, float(self.cfg["panel_text"] or 1)))
+        if self.look is None or look.key != self.look.key or text != self.text:
+            self.look, self.text = look, text
+            self.css.load_from_data(look.css(themes.sized(CSS, text)).encode())
         if theme == self.theme:
             return
         if self.theme is None or theme.key != self.theme.key:
-            self.css.load_from_data(theme.css(CSS).encode())
             try:
-                self.art = d.SwordPopup._load("red", 0.7, theme)
+                self.art = {name: d.SwordPopup._load(name, Banner.SIZE, theme) for name in theme.colours}
+                for s in (s for art in self.art.values() for surfaces in art.values() for s in surfaces):
+                    s.set_device_scale(Banner.SIZE, Banner.SIZE)
             except Exception as err:
                 d.log.warning("no sword in the panel: %s", err)
         self.theme = theme
+        if self.banner:
+            self.banner.wear(theme, self.art)
         self.queue_draw()
 
     def _go(self, page):
@@ -437,14 +544,27 @@ class Panel(Gtk.ApplicationWindow):
         self._fill(lambda: buf.set_text(self.cfg[key]))
         return view, self._button("Built-in text", lambda: buf.set_text(d.DEFAULTS[key]))
 
+    def _list(self, key):
+        """A text box for a list, one on each line."""
+        view = Gtk.TextView()
+        view.set_accepts_tab(False)
+        for edge in ("left", "right", "top", "bottom"):
+            getattr(view, f"set_{edge}_margin")(8)
+        view.set_size_request(-1, 92)
+        buf = view.get_buffer()
+        lines = lambda: [x.strip() for x in buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True).splitlines() if x.strip()]  # noqa: E731
+        buf.connect("changed", lambda *_: self._set(key, lines()))
+        self._fill(lambda: lines() == self.cfg[key] or buf.set_text(
+            "\n".join(map(str, self.cfg[key])) if isinstance(self.cfg[key], list) else str(self.cfg[key] or "")))
+        return view
+
     # ----- pages
 
     def _overview(self, page):
         if self.art:
-            banner = Gtk.DrawingArea()
-            banner.set_size_request(-1, 150)
-            banner.connect("draw", self._draw_banner)
-            page.pack_start(banner, False, False, 0)
+            self.banner = Banner()
+            self.banner.wear(self.theme, self.art)
+            page.pack_start(self.banner, False, False, 0)
         name = self._label("Ragnarok OS", "name")
         name.set_halign(Gtk.Align.CENTER)
         page.pack_start(name, False, False, 0)
@@ -470,30 +590,66 @@ class Panel(Gtk.ApplicationWindow):
         self._row(g, "Start when I log in", "Dictation is then always ready. Applies at once.", login)
         g = self._group(page)
         self._row(g, "Try it out", "Shows the current settings, also before you save them. Nothing is recorded.",
-                  self._button("Listening box", self._preview_listening),
+                  self._button("Dictating", self._preview_listening),
+                  self._button("Asking", lambda: self._preview_listening("violet")),
                   self._button("Answer box", self._preview_answer))
+
+    def _gallery(self):
+        """A picture of every theme to click on."""
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        cards = {}
+        for i, t in enumerate(themes.THEMES.values()):
+            b = Gtk.Button()
+            inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            try:
+                inside.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(
+                    os.path.join(HERE, "assets", "thumbs", t.key + ".png"), 138, 48)), False, False, 0)
+            except GLib.Error:  # the picture is missing: its name is enough
+                pass
+            inside.pack_start(Gtk.Label(label=t.name), False, False, 0)
+            b.add(inside)
+            b.set_tooltip_text(t.about)
+            b.get_style_context().add_class("theme")
+            b.connect("clicked", lambda _b, key=t.key: self._set("theme", key) or mark())
+            grid.attach(b, i % 4, i // 4, 1, 1)
+            cards[t.key] = b
+
+        def mark():
+            for key, card in cards.items():
+                ctx = card.get_style_context()
+                (ctx.add_class if key == self.cfg["theme"] else ctx.remove_class)("chosen")
+        self.gallery = cards
+        self._fill(mark)
+        return grid
 
     def _look(self, page):
         g = self._group(page, "Theme")
         about = self._label("", "why")
-        box = self._choice("theme", [(t.key, t.name) for t in themes.THEMES.values()])
-        words = self._row(g, "Theme", " ", box).get_children()[0].get_children()[0]
+        gallery = self._gallery()
+        words = self._row(g, "Choose a theme", " ", below=gallery).get_children()[0].get_children()[0]
         words.remove(words.get_children()[1])
         words.pack_start(about, False, False, 0)
         tell = lambda *_: about.set_text(themes.of(self.cfg).about)
-        box.connect("changed", tell)
+        for card in self.gallery.values():
+            card.connect("clicked", tell)
         self._fill(tell)
         figure = Gtk.DrawingArea()
         figure.set_size_request(64, 52)
         figure.connect("draw", self._draw_rush)
         self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", figure,
                   self._choice("rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
-        self._row(g, "Try it", None, self._button("Listening box", self._preview_listening),
+        self._row(g, "Try it", None, self._button("Dictating", self._preview_listening),
+                  self._button("Asking", lambda: self._preview_listening("violet")),
                   self._button("Answer box", self._preview_answer))
+        g = self._group(page, "This panel")
+        self._row(g, "Colours", "The panel can wear another theme than the boxes.", self._choice(
+            "panel_colours", [("theme", "Same as the theme")] + [(t.key, t.name) for t in themes.THEMES.values()]))
+        self._row(g, "Size of the letters", None, self._choice(
+            "panel_text", [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Very large")]))
         g = self._group(page, "Look")
         self._row(g, "Listening box", "The plain one uses less processor power.",
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
-        self._row(g, "Wave across the screen", "A see-through ring of light when the halves meet.",
+        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through.",
                   self._switch("screen_wave"))
         self._row(g, "Answer box opens", None,
                   self._choice("answer_box_position", [("center", "In the middle"), (RIGHT_SIDE, "On the right")],
@@ -519,6 +675,11 @@ class Panel(Gtk.ApplicationWindow):
         engine.connect("changed", show)
         self.refreshers.append(show)
         show()
+        g = self._group(page, "Names")
+        self._row(g, "Well-known names", "Writes names such as Shah Rukh Khan or Kylian Mbappe the right way.",
+                  self._switch("known_names"))
+        self._row(g, "Your own names and words", "One on each line, spelled your way. If one is still heard wrong, add what it "
+                  "writes instead: Losspectre = loss specter", below=self._list("names"))
         g = self._group(page, "Typing")
         self._row(g, "Space after each dictation", "So the next one does not run into it.", self._switch("trailing_space"))
         self._row(g, "Leave out the last full stop", "Question and exclamation marks stay.", self._switch("remove_final_period"))
@@ -533,11 +694,17 @@ class Panel(Gtk.ApplicationWindow):
         self._row(g, "What it does", None, self._choice("prompt_action", [
             ("answer", "Answers in the box"), ("type", "Types a tidy prompt")]))
         self.model_box = Gtk.ComboBoxText()
-        self.models = [self.cfg["prompt_model"]]
-        self.model_box.connect("changed", lambda *_: self.model_box.get_active() >= 0 and self._set(
-            "prompt_model", self.models[self.model_box.get_active()]))
+        self.models, self.installed = [self.cfg["prompt_model"]], None
+        self.model_box.connect("changed", lambda *_: self.model_box.get_active() >= 0 and (self._set(
+            "prompt_model", self.models[self.model_box.get_active()]) or self._offer()))
         self._fill(self._show_models)
-        self._row(g, "Model", "Smaller is faster, bigger is smarter. Add more with \u201collama pull\u201d.", self.model_box)
+        self.pull_btn = self._button("Download", self._pull, main=True)
+        self.pull_bar = Gtk.ProgressBar()
+        self.model_why = self._label("Smaller is faster, bigger is smarter.", "why")
+        words = self._row(g, "Model", None, self.pull_btn, self.model_box, below=self.pull_bar).get_children()[0].get_children()[0]
+        words.pack_start(self.model_why, False, False, 0)
+        for w in (self.pull_btn, self.pull_bar):
+            w.set_no_show_all(True)
         self._row(g, "Stays in memory for", "Answers start sooner, but it can take 4 GB of memory meanwhile.",
                   self._choice("prompt_keep_alive", [("0", "Not at all"), ("1m", "1 minute"), ("5m", "5 minutes"),
                                                      ("30m", "30 minutes"), ("-1", "Always")]))
@@ -558,6 +725,8 @@ class Panel(Gtk.ApplicationWindow):
                 ("prompt_hotkey", "Ask the AI", "Hold it, ask, let go.", AI_KEYS)):
             box = self._choice(key, names(keys), d.hotkey_label)
             self._row(g, what, why, box, self._capture_button(key, box))
+        box = self._choice("panel_hotkey", names(PANEL_KEYS), d.hotkey_label)
+        self._row(g, "Open this panel", "Press these together, in any window.", box, self._capture_button("panel_hotkey", box))
         self._row(g, "Wait before listening",
                   "How long the key must be held. Raise it if shortcuts with the same key set it off.",
                   self._slider("start_delay_seconds", 0.05, 0.8, 0.05, lambda v: f"{v:.2f} s"))
@@ -580,22 +749,6 @@ class Panel(Gtk.ApplicationWindow):
         figure = rush.Rush(self.theme.rush)
         figure.step(1, "done", rush.CHEER, still=True)
         figure.draw(cr, widget.get_allocated_width() / 2, widget.get_allocated_height() - 4, 0.6)
-        return False
-
-    def _draw_banner(self, widget, cr):
-        w, h = widget.get_allocated_width(), widget.get_allocated_height()
-        size, P = 0.7, d.SwordPopup
-        x, y = w / 2 - P.middle(self.theme) * size, h / 2 - P.AXIS * size
-        cr.save()  # a flat glow that ends before the edges do
-        cr.translate(w / 2, h / 2)
-        cr.scale(1, h / w)
-        P._light(cr, 0, 0, w / 2, [0.8 * c for c in self.theme.dictate[0]], 0.28)
-        cr.restore()
-        for kind, alpha in (("glow", 0.75), ("sword", 1)):
-            cr.set_source_surface(self.art[kind][0], x, y)
-            cr.paint_with_alpha(alpha)
-        for gem, r in P.gems(self.theme):
-            P._light(cr, x + gem * size, h / 2, r * size, self.theme.dictate[1], 0.5)
         return False
 
     # ----- choosing keys by pressing them
@@ -772,7 +925,7 @@ class Panel(Gtk.ApplicationWindow):
                 self.ai_state.set_text(f"{self.saved['prompt_model']} is not installed")
             else:
                 self.ai_state.set_text(f"{self.saved['prompt_model']} \u00b7 ready, on this laptop")
-            self.models = found or []
+            self.installed = found
             self.filling = True
             self._show_models()
             self.filling = False
@@ -780,12 +933,64 @@ class Panel(Gtk.ApplicationWindow):
         GLib.idle_add(show)
 
     def _show_models(self):
-        if self.cfg["prompt_model"] not in self.models:
-            self.models = self.models + [self.cfg["prompt_model"]]
+        """The installed models, and those that can be downloaded with one click."""
+        there = self.installed or []
+        self.models = list(there)
+        for m in [name for name, *_ in core.MODELS if self.installed is not None] + [self.cfg["prompt_model"]]:
+            if m not in self.models:
+                self.models.append(m)
+        chosen = self.models.index(self.cfg["prompt_model"])  # before the box is emptied, which changes it
         self.model_box.remove_all()
         for m in self.models:
-            self.model_box.append_text(m)
-        self.model_box.set_active(self.models.index(self.cfg["prompt_model"]))
+            self.model_box.append_text(core.model_words(m, there if self.installed is not None else self.models))
+        self.model_box.set_active(chosen)
+        self._offer()
+
+    def _offer(self):
+        """The download button is there when the chosen model isn't."""
+        if hasattr(self, "pull_btn"):
+            missing = self.installed is not None and self.cfg["prompt_model"] not in self.installed
+            self.pull_btn.set_visible(missing or bool(self.pulling))
+            self.pull_btn.set_label("Stop" if self.pulling else "Download")
+            self.pull_bar.set_visible(bool(self.pulling))
+            if not self.pulling:
+                self.model_why.set_text("It has to be downloaded once. Then it works offline." if missing else
+                                        "Smaller is faster, bigger is smarter.")
+
+    def _pull(self):
+        if self.pulling:
+            self.pulling.cancel()
+            return
+        name, stream = self.cfg["prompt_model"], d.Stream()
+        self.pulling = stream
+        self.pull_bar.set_fraction(0)
+        self.model_why.set_text(f"Downloading {name}\u2026")
+        self._offer()
+
+        def part(x):
+            self.pull_bar.set_fraction(min(1, x))
+            self.model_why.set_text(f"Downloading {name}\u2026 {x:.0%}")
+            return False
+
+        def finish(done, problem):
+            self.pulling = None
+            self._offer()
+            if problem:
+                self._say("The download failed. Is Ollama running, and is there internet and room on the disk?", problem=True)
+            elif done:
+                self._say(f"{name} is ready.", passing=True)
+            threading.Thread(target=self._find_models, daemon=True).start()
+            return False
+
+        def work():
+            problem, done = None, False
+            try:
+                done = d.Ollama(self.cfg).pull(name, lambda x: GLib.idle_add(part, x), stream)
+            except Exception as err:
+                problem = err
+                d.log.warning("model download failed: %s", err)
+            GLib.idle_add(finish, done, problem)
+        threading.Thread(target=work, daemon=True).start()
 
     # ----- trying it out
 
@@ -800,12 +1005,12 @@ class Panel(Gtk.ApplicationWindow):
             self._say("The sounds are off: move Loudness to the right.", problem=True)
         self._new_effects().play(name)
 
-    def _preview_listening(self):
+    def _preview_listening(self, accent="red"):
         if self.popup:
             self.popup.destroy()
         popup = self.popup = d.make_popup(self.cfg, PretendVoice())
         popup.effects = self._new_effects()
-        popup.show_state("listening", "Listening\u2026")
+        popup.show_state("listening", "Listening\u2026", accent=accent)
         GLib.timeout_add(2800, lambda: self.popup is popup and popup.hide_popup() and False)
 
     def _preview_answer(self):

@@ -6,18 +6,17 @@ Settings that are not shown here stay in config.json as they are.
 import copy
 import math
 import os
-import random
 import sys
 import threading
 import time
 
 import cairo
-from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, QVariantAnimation,
+from PySide6.QtCore import (QEasingCurve, QSize, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, QVariantAnimation,
                             Signal)
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout,
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
                                QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
-                               QVBoxLayout, QWidget)
+                               QToolButton, QVBoxLayout, QWidget)
 
 import core
 import rush
@@ -56,6 +55,10 @@ STYLE = """
 #panel #side QPushButton:hover { color: #E9E4F5; }
 #panel #side QPushButton:focus { background: rgba(255, 255, 255, 12); }
 #panel #side QPushButton:checked { color: white; }
+QToolButton { background: #14111B; border: 1px solid #2C2738; border-radius: 5px; color: #EDE8F8; padding: 7px 2px 6px 2px;
+              font-size: 13px; }
+QToolButton:hover, QToolButton:focus { border-color: #6D4FC4; background: #1F1A29; }
+QToolButton:checked { border-color: #A78BFA; background: #2A2048; color: white; }
 QComboBox { background: #262131; border: 1px solid #4A4260; border-radius: 5px; color: #EDE8F8; padding: 6px 30px 6px 12px;
             font-size: 13px; min-width: 130px; }
 QComboBox:hover, QComboBox:focus { border-color: #A78BFA; }
@@ -93,7 +96,7 @@ class PretendVoice:
 
 def tint(widget, colour):
     """A colour of this file in the theme of the window the widget is in."""
-    return QColor(getattr(widget.window(), "theme", SwordArt.theme).css(colour))
+    return QColor(getattr(widget.window(), "look", SwordArt.theme).css(colour))
 
 
 def seen(widget):
@@ -192,7 +195,7 @@ class Progress(QWidget):
 
     def _draw(self, cr):
         w, y = self.width() - 12, self.height() / 2
-        colour, core_ = getattr(self.window(), "theme", SwordArt.theme).ask
+        colour, core_ = getattr(self.window(), "look", SwordArt.theme).ask
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_width(5)
         cr.set_source_rgb(0.165, 0.145, 0.212)
@@ -415,7 +418,9 @@ class Panel(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.saved = copy.deepcopy(app.cfg)
         self.cfg = copy.deepcopy(self.saved)
-        self.theme, self.banner = None, None
+        self.theme = self.look = self.banner = None
+        self.text = 1
+        self.pulling = None   # the download of an AI model
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
         self.capture = None   # the "press keys" that is waiting
@@ -477,25 +482,28 @@ class Panel(QWidget):
 
     def _dress(self):
         """The whole panel in the colours of the chosen theme, also before it is saved."""
-        theme = themes.of(self.cfg)
+        theme, look, text = themes.of(self.cfg), themes.look(self.cfg), min(1.6, max(0.8, float(self.cfg["panel_text"] or 1)))
+        if self.look is None or look.key != self.look.key or text != self.text:
+            self.look, self.text = look, text
+            self.setStyleSheet(look.css(themes.sized(STYLE, text)))
+            if self.isVisible():
+                system.colour_title(self.winId(), look.css(SIDE))
+            self.update()
         if theme == self.theme:
             return
         self.theme = theme
-        self.setStyleSheet(theme.css(STYLE))
         for figure in (self.rush, self.figure):
             figure.rush.wear(theme.rush)
         if self.banner:
             self.banner.wear(theme)
         self.about.setText(theme.about)
-        if self.isVisible():
-            system.colour_title(self.winId(), theme.css(SIDE))
         self.update()
 
     def open(self):
         """Shows the window, in front of everything."""
         if not self.isVisible():
             system.in_dock(True)
-            system.colour_title(self.winId(), self.theme.css(SIDE))
+            system.colour_title(self.winId(), self.look.css(SIDE))
             self._show_all()
             self._find_models()
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -660,6 +668,17 @@ class Panel(QWidget):
         self._fill(lambda: view.toPlainText() == self.cfg[key] or view.setPlainText(self.cfg[key]))
         return view, self._button("Built-in text", lambda: view.setPlainText(core.DEFAULTS[key]))
 
+    def _list(self, key):
+        """A box for a list, one on each line."""
+        view = QPlainTextEdit()
+        view.setTabChangesFocus(True)
+        view.setFixedHeight(100)
+        lines = lambda: [x.strip() for x in view.toPlainText().splitlines() if x.strip()]  # noqa: E731
+        view.textChanged.connect(lambda: self._set(key, lines()))
+        self._fill(lambda: lines() == self.cfg[key] or view.setPlainText(
+            "\n".join(map(str, self.cfg[key])) if isinstance(self.cfg[key], list) else str(self.cfg[key] or "")))
+        return view
+
     # ----- pages
 
     def _overview(self, page):
@@ -694,22 +713,54 @@ class Panel(QWidget):
             self._row(g, "Start when I log in", "Dictation is then always ready. Applies at once.", login)
         g = self._group(page)
         self._row(g, "Try it out", "Shows the current settings, also before you save them. Nothing is recorded.",
-                  self._button("Listening box", self._preview_listening), self._button("Answer box", self._preview_answer))
+                  self._button("Dictating", self._preview_listening),
+                  self._button("Asking", lambda: self._preview_listening("violet")), self._button("Answer box", self._preview_answer))
+
+    def _gallery(self):
+        """A picture of every theme to click on."""
+        grid, group = QGridLayout(), QButtonGroup(self)
+        grid.setSpacing(8)
+        for i, t in enumerate(themes.THEMES.values()):
+            b = QToolButton()
+            b.setText(t.name)
+            b.setToolTip(t.about)
+            b.setIcon(QIcon(os.path.join(core.HERE, "assets", "thumbs", t.key + ".png")))
+            b.setIconSize(QSize(138, 48))
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            b.clicked.connect(lambda _on, key=t.key: self._set("theme", key))
+            group.addButton(b, i)
+            grid.addWidget(b, i // 4, i % 4)
+        keys = list(themes.THEMES)
+        self._fill(lambda: group.button(keys.index(self.cfg["theme"]) if self.cfg["theme"] in keys else 0).setChecked(True))
+        holder = QWidget()
+        grid.setContentsMargins(0, 0, 0, 0)
+        holder.setLayout(grid)
+        self.gallery = group
+        return holder
 
     def _look(self, page):
         self.figure = RushView()
         self.figure.feel("done")
         g = self._group(page, "Theme", self.figure)
         self.about = self._label("", "why")
-        self._row(g, "Theme", self.about, self._choice("theme", [(t.key, t.name) for t in themes.THEMES.values()]))
+        self._row(g, "Choose a theme", self.about, below=self._gallery())
         self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", self._choice(
             "rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
-        self._row(g, "Try it", None, self._button("Listening box", self._preview_listening),
-                  self._button("Answer box", self._preview_answer))
+        self._row(g, "Try it", None, self._button("Dictating", self._preview_listening),
+                  self._button("Asking", lambda: self._preview_listening("violet")), self._button("Answer box", self._preview_answer))
+        g = self._group(page, "This panel")
+        self._row(g, "Colours", "The panel can wear another theme than the boxes.", self._choice(
+            "panel_colours", [("theme", "Same as the theme")] + [(t.key, t.name) for t in themes.THEMES.values()]))
+        self._row(g, "Size of the letters", None, self._choice(
+            "panel_text", [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Very large")]))
         g = self._group(page, "Look")
         self._row(g, "Listening box", "The plain one uses less processor power.",
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
-        self._row(g, "Wave across the screen", "A see-through ring of light when the halves meet.", self._switch("screen_wave"))
+        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through.",
+                  self._switch("screen_wave"))
         self._row(g, "Answer box opens", None, self._choice("answer_box_position", [
             ("center", "In the middle"), (RIGHT_SIDE, "On the right")], lambda _: "My own place"))
         g = self._group(page, "Sound")
@@ -730,6 +781,11 @@ class Panel(QWidget):
                     ("es", "Spanish"), ("fr", "French"), ("de", "German")]))]
         self.dim = lambda: [row.setEnabled(self.cfg["engine"] == "whisper") for row in rows]
         self._fill(self.dim)
+        g = self._group(page, "Names")
+        self._row(g, "Well-known names", "Writes names such as Shah Rukh Khan or Kylian Mbappe the right way.",
+                  self._switch("known_names"))
+        self._row(g, "Your own names and words", "One on each line, spelled your way. If one is still heard wrong, add what it "
+                  "writes instead: Losspectre = loss specter", below=self._list("names"))
         g = self._group(page, "Typing")
         self._row(g, "Space after each dictation", "So the next one does not run into it.", self._switch("trailing_space"))
         self._row(g, "Leave out the last full stop", "Question and exclamation marks stay.", self._switch("remove_final_period"))
@@ -745,10 +801,16 @@ class Panel(QWidget):
         self._row(g, "What it does", None, self._choice("prompt_action", [
             ("answer", "Answers in the box"), ("type", "Types a tidy prompt")]))
         self.model_box = Choice()
-        self.model_box.currentIndexChanged.connect(lambda i: i >= 0 and self._set("prompt_model", self.model_box.names[i]))
-        self._fill(self._show_models)
+        self.model_box.currentIndexChanged.connect(lambda i: i >= 0 and (self._set("prompt_model", self.model_box.names[i])
+                                                                         or self._offer()))
         self.model_why = self._label("", "why")
-        self._row(g, "Model", self.model_why, self.model_box)
+        self._fill(self._show_models)
+        self.pull_btn, self.pull_bar = self._button("Download", self._pull, main=True), Progress()
+        self.model_box.view().setMinimumWidth(400)
+        self.model_box.setFixedWidth(270)  # long names are cut off instead of squeezing the words beside it
+        self._row(g, "Model", self.model_why, self.pull_btn, self.model_box, below=self.pull_bar)
+        self.pull_bar.hide()
+        self.pull_btn.hide()
         self._row(g, "Stays in memory for", "Answers start sooner, but it can take 4 GB of memory meanwhile.",
                   self._choice("prompt_keep_alive", [("0", "Not at all"), ("1m", "1 minute"), ("5m", "5 minutes"),
                                                      ("30m", "30 minutes"), ("-1", "Always")]))
@@ -767,6 +829,8 @@ class Panel(QWidget):
         for key, what, why, keys in (("hotkey", "Dictation", "Hold it, speak, let go.", system.KEYS),
                                      ("prompt_hotkey", "Ask the AI", "Hold it, ask, let go.", system.AI_KEYS)):
             self._row(g, what, why, self._choice(key, [(k, name(k)) for k in keys], name), self._capture_button(key, keys))
+        self._row(g, "Open this panel", "Press these together, in any window.",
+                  self._choice("panel_hotkey", [(k, name(k)) for k in system.PANEL_KEYS], name))
         self._row(g, "Wait before listening",
                   "How long the key must be held. Raise it if shortcuts with the same key set it off.",
                   *self._slider("start_delay_seconds", 0.05, 0.8, 0.05, lambda v: f"{v:.2f} s"))
@@ -975,22 +1039,69 @@ class Panel(QWidget):
                      f"{model} is not installed yet" if found is not None else
                      "Ollama is not running, so the AI can't answer")
             self.ai_state.setText(state)
-            self.model_why.setText("Smaller is faster, bigger is smarter. Add more with \u201collama pull\u201d." if there else
-                                   f"{state}. Choose another, or run: ollama pull {model}" if found else
-                                   f"{state}. Get it from ollama.com.")
             self.filling = True
             self._show_models()
             self.filling = False
         threading.Thread(target=lambda: self.app.ui(show, self.app.ollama.models()), daemon=True).start()
 
     def _show_models(self):
-        names, chosen = list(self.models or []), self.cfg["prompt_model"]
+        """The installed models, and those that can be downloaded with one click."""
+        there, chosen = self.models or [], self.cfg["prompt_model"]
+        names = list(there)
+        names += [n for n, *_ in core.MODELS if self.models is not None and n not in names]
         if chosen not in names:
             names.append(chosen)
         self.model_box.names = names
         self.model_box.clear()
-        self.model_box.addItems([n if n in (self.models or [n]) else n + " (not installed)" for n in names])
+        self.model_box.addItems([core.model_words(n, there if self.models is not None else names) for n in names])
         self.model_box.setCurrentIndex(names.index(chosen))
+        self._offer()
+
+    def _offer(self):
+        """The download button is there when the chosen model isn't."""
+        if not hasattr(self, "pull_btn"):
+            return
+        missing = self.models is not None and self.cfg["prompt_model"] not in self.models
+        self.pull_btn.setVisible(missing or bool(self.pulling))
+        self.pull_btn.setText("Stop" if self.pulling else "Download")
+        self.pull_bar.setVisible(bool(self.pulling))
+        if not self.pulling:
+            self.model_why.setText("Ollama, the free program that runs it, is not running. Get it from ollama.com." if self.models is None else
+                                   "Not installed yet. Download it once, then it works offline." if missing else
+                                   "Smaller is faster, bigger is smarter.")
+
+    def _pull(self):
+        if self.pulling:
+            self.pulling.cancel()
+            return
+        name, stream = self.cfg["prompt_model"], core.Stream()
+        self.pulling, self.pull_bar.part, self.pull_bar.shown = stream, 0, 0
+        self.model_why.setText(f"Downloading {name}\u2026")
+        self._offer()
+
+        def part(x):
+            self.pull_bar.part = x
+            if self.pulling:
+                self.model_why.setText(f"Downloading {name}\u2026 {x:.0%}")
+
+        def finish(done, problem):
+            self.pulling = None
+            self._offer()
+            if problem:
+                self._say("The download failed. Is Ollama running, and is there internet and room on the disk?", problem=True)
+            elif done:
+                self._say(f"{name} is ready.")
+            self._find_models()
+
+        def work():
+            problem, done = False, False
+            try:
+                done = self.app.ollama.pull(name, lambda x: self.app.ui(part, x), stream)
+            except Exception as err:
+                problem = True
+                core.log.warning("model download failed: %s", err)
+            self.app.ui(finish, done, problem)
+        threading.Thread(target=work, daemon=True).start()
 
     # ----- trying it out
 
@@ -1005,12 +1116,12 @@ class Panel(QWidget):
             self._say("The sounds are off: move Loudness to the right.", problem=True)
         self._new_effects().play(name)
 
-    def _preview_listening(self):
+    def _preview_listening(self, accent="red"):
         if self.popup:
             self.popup.hide()
             self.popup.deleteLater()
         popup = self.popup = self.app.make_popup(self.cfg, PretendVoice(), self._new_effects())
-        popup.show_state("listening", "Listening\u2026", accent=random.choice(("red", "violet")))
+        popup.show_state("listening", "Listening\u2026", accent=accent)
         QTimer.singleShot(2800, lambda: self.popup is popup and popup.hide_popup())
 
     def _preview_answer(self):

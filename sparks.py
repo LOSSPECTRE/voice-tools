@@ -18,6 +18,7 @@ def flash(cr, x, y, size):
 class Sparks:
     def __init__(self, style="storm"):
         self.style = style
+        self.inward = False
         self.bits = []  # [x, y, vx, vy, age, life, size, turn]
 
     def clear(self):
@@ -26,12 +27,19 @@ class Sparks:
     def _add(self, x, y, vx, vy, life, size):
         self.bits.append([x, y, vx, vy, 0.0, life, size, random.uniform(0, math.tau)])
 
-    def rise(self, dt, power, x0, x1, y):
-        """A few new ones along the blade, more when the energy is strong."""
+    def rise(self, dt, power, x0, x1, y, inward=False):
+        """A few new ones along the blade, more when the energy is strong. inward: they gather in the middle instead."""
+        self.inward = inward
         rate = {"storm": 34, "void": 26, "tide": 24, "fire": 46, "frost": 26, "balance": 26, "bloom": 20, "rise": 24}[self.style] * power
         if len(self.bits) >= MOST or random.random() >= dt * rate:
             return
         r, x = random.uniform, random.uniform(x0, x1)
+        if inward:  # while the AI is asked: from all around to the middle
+            angle, life = r(0, math.tau), r(0.8, 1.4)
+            dx, dy = (x1 - x0) * 0.56 * math.cos(angle), 92 * math.sin(angle)
+            size = r(1.6, 3.8) * (random.choice((-1.8, 1)) if self.style in ("rise", "balance") else 1)
+            self._add((x0 + x1) / 2 + dx, y + dy, -dx / life, -dy / life, life, size)
+            return
         if self.style == "void":  # they come from outside and are pulled in
             self._add(x, y + random.choice((-1, 1)) * r(45, 80), r(-10, 10), 0, r(0.8, 1.3), r(1.6, 3.2))
         elif self.style == "tide":
@@ -76,7 +84,9 @@ class Sparks:
     def step(self, dt, middle):
         """middle: the line of the blade, which pulls in the dark shards."""
         for b in self.bits:
-            if self.style == "void":
+            if self.inward:
+                pass
+            elif self.style == "void":
                 b[3] += (middle - b[1]) * 9 * dt
                 b[2] *= 1 - min(1, 1.5 * dt)
             elif self.style == "tide":

@@ -6,11 +6,13 @@ import sys
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 ROOT = os.path.dirname(SPECPATH)
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 datas = [(os.path.join(ROOT, "assets", name), "assets") for name in
          ("icon.png", "icon-small.png", "logo.png", "sword-red.png", "sword-violet.png", "glow-red.png", "glow-violet.png",
-          *(item + end for item in ("axe", "book", "whale", "crown", "yinyang", "kabuto", "kaizen") for end in (".png", "-glow.png")))]
-datas += [(os.path.join(ROOT, "assets", "fonts"), "assets/fonts"), (os.path.join(ROOT, "assets", "sounds"), "assets/sounds")]
+          *(item + end for item in ("dragon", "book", "whale", "crown", "yinyang", "kabuto", "kaizen") for end in (".png", "-glow.png")))]
+datas += [(os.path.join(ROOT, "assets", "fonts"), "assets/fonts"), (os.path.join(ROOT, "assets", "sounds"), "assets/sounds"),
+          (os.path.join(ROOT, "assets", "thumbs"), "assets/thumbs"),
+          *((os.path.join(ROOT, "assets", name + ".txt"), "assets") for name in ("names", "words", "words-licence"))]
 datas += collect_data_files("faster_whisper")
 more, binaries, hidden = collect_all("onnx_asr")
 

@@ -126,7 +126,7 @@ ok("minimize", card.pill.isVisible() and not card.isVisible())
 card.pill.click(); pump(0.1)
 card.new_btn.click(); pump(0.1)
 ok("New chat", not card.turns and card.isVisible() and card.reply.isVisible())
-app.ollama.chat = lambda *a: (_ for _ in ()).throw(OSError())
+app.ollama.chat, app.ollama.models = lambda *a: (_ for _ in ()).throw(OSError()), lambda: None
 app.ask("Hello"); pump(3, lambda: not card.busy); pump(1.2)
 ok("without Ollama it says what to do", card.failed and "ollama.com" in card.hint.text() and card.rush.mood == "sad")
 shot(card, "no-ollama")

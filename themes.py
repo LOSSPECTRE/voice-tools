@@ -18,7 +18,7 @@ class Theme:
     key: str
     name: str
     about: str
-    item: str          # sword | axe | book | whale | crown | yinyang | kabuto | kaizen (assets/make_items.py)
+    item: str          # sword | dragon | book | whale | crown | yinyang | kabuto | kaizen (assets/make_items.py)
     style: str         # how its energy moves: storm | void | tide | fire | frost | balance | bloom | rise (swordart.py, sparks.py)
     dictate: tuple     # the sword while you dictate: (colour, the brighter colour in its middle)
     ask: tuple         # the sword while you ask, and the answer box
@@ -84,24 +84,34 @@ THEMES = {t.key: t for t in (
           ((1, 0.10, 0.16), (1, 0.62, 0.58)), ((0.55, 0.30, 1), (0.85, 0.76, 1)), "violet"),
     Theme("kaizen", "Kaizen", "The KaizenAI sign in black and gold, with print dots and flashes. A punch and a bright chime.",
           "kaizen", "rise",
-          ((0.86, 0.62, 0.03), (1, 0.93, 0.70)), ((0.93, 0.80, 0.48), (1, 0.98, 0.91)), "kaizen", 44, 0.7, 0.75),
+          ((0.86, 0.62, 0.03), (1, 0.93, 0.70)), ((0.62, 0.72, 0.90), (1, 1, 1)), "kaizen", 44, 0.7, 0.75),
     Theme("samurai", "Samurai", "A samurai's helmet and mask, a red sun and falling petals. War drums.",
           "kabuto", "bloom",
-          ((1, 0.09, 0.09), (1, 0.74, 0.58)), ((0.86, 0.03, 0.11), (1, 0.78, 0.62)), "samurai", 356, 0.8, 0.7),
+          ((1, 0.09, 0.09), (1, 0.74, 0.58)), ((1, 0.62, 0.10), (1, 0.93, 0.66)), "samurai", 356, 0.8, 0.7),
     Theme("purple", "Dark purple", "A spell book with glowing runes and a magic circle. A deep, haunted pull.",
           "book", "void",
-          ((0.62, 0.09, 0.92), (0.92, 0.68, 1)), ((0.46, 0.16, 0.92), (0.80, 0.64, 1)), "purple", 272, 2.3, 0.8),
+          ((0.62, 0.09, 0.92), (0.92, 0.68, 1)), ((1, 0.16, 0.58), (1, 0.74, 0.88)), "purple", 272, 2.3, 0.8),
     Theme("teal", "Teal", "A whale in flowing water and bubbles. An underwater thud and the whale's song.", "whale", "tide",
-          ((0, 0.80, 0.70), (0.66, 1, 0.94)), ((0.03, 0.66, 0.76), (0.66, 0.96, 1)), "teal", 176, 1.7),
-    Theme("ember", "Dragon fire", "A battle axe in flames. A burst of fire.", "axe", "fire",
-          ((1, 0.36, 0.04), (1, 0.84, 0.45)), ((1, 0.60, 0.08), (1, 0.92, 0.62)), "orange", 24, 1.4),
+          ((0, 0.80, 0.70), (0.66, 1, 0.94)), ((0.16, 0.42, 1), (0.72, 0.86, 1)), "teal", 176, 1.7),
+    Theme("ember", "Dragon fire", "A dragon with burning wings. A burst of fire.", "dragon", "fire",
+          ((1, 0.36, 0.04), (1, 0.84, 0.45)), ((0.10, 0.48, 1), (0.70, 0.93, 1)), "orange", 24, 1.4),
     Theme("frost", "Frost", "A crown that grows ice, in drifting snow. A cold blow and breaking ice.",
           "crown", "frost",
-          ((0.30, 0.68, 1), (0.86, 0.96, 1)), ((0.42, 0.52, 1), (0.86, 0.90, 1)), "blue", 210, 1.7),
+          ((0.30, 0.68, 1), (0.86, 0.96, 1)), ((0.10, 0.92, 0.58), (0.80, 1, 0.92)), "blue", 210, 1.7),
     Theme("yinyang", "Yin and yang", "The turning sign, black and white streams. Two breaths and a deep drum.",
           "yinyang", "balance",
-          ((0.95, 0.90, 0.78), (1, 1, 0.98)), ((0.46, 0.55, 0.78), (0.93, 0.96, 1)), "yinyang", 225, 1, 0.8, 0.10),
+          ((0.95, 0.90, 0.78), (1, 1, 0.98)), ((0.26, 0.46, 0.95), (0.90, 0.95, 1)), "yinyang", 225, 1, 0.8, 0.10),
 )}
+
+
+def look(cfg):
+    """The theme that gives the control panel its colours."""
+    return THEMES.get(cfg.get("panel_colours")) or of(cfg)
+
+
+def sized(css, times):
+    """A style sheet with all its letters bigger or smaller."""
+    return re.sub(r"(font-size: )([\d.]+)(px|pt)", lambda m: f"{m[1]}{float(m[2]) * times:.1f}{m[3]}", css)
 
 
 def of(cfg):

@@ -18,13 +18,16 @@ README, imported here:
   `~/.config/autostart/voice-dictation.desktop`. After changing `dictate.py` or `config.json`, run
   `dictation restart`, then `dictation log` to check it loaded ("parakeet ready").
 - **Shared by all systems:** `core.py` (settings, `Transcriber`, `Ollama`, `Chat`, `Answers`), `swordart.py` (all cairo drawing:
-  `SwordArt`, `CardArt`, `WaveArt`), `pictures.py`, `rush.py`. `dictate.py` is the Ubuntu app (GTK) on top of them.
-- **Themes:** `themes.py` (colours, item, `themes.of(cfg)`), `assets/make_items.py` (draws the axe, book, whale, crown, yin-yang,
+  `SwordArt`, `CardArt`), `screens.py`, `names.py`, `pictures.py`, `rush.py`. `dictate.py` is the Ubuntu app (GTK) on top of them.
+- **Themes:** `themes.py` (colours, item, `themes.of(cfg)`), `assets/make_items.py` (draws the dragon, book, whale, crown, yin-yang,
   samurai helmet and KaizenAI sign; they break like the sword, so the code calls every item "sword"; a theme's item need not be a weapon),
   `SwordArt.LIGHTS`, `SPAN` and `PERCH` (where an item's gems, energy and Rush are), `sparks.py` (what flies off the sword), `SwordArt.half`, `_behind`, `_in_front`
   and `_impact` (each `style`'s movement), `assets/sounds/<theme>/`. Style sheets and drawings are written in the first theme's violet;
   `theme.css()` and `theme.rgb()` recolour them, so write new colours in violet too and pass them through. The sword's two colours
   are called "red" (dictation) and "violet" (asking) in every theme. Rush's colours are `rush.COATS`; his shape stays the same.
+  `assets/make_thumbs.py` makes the small pictures in the panel: run it after changing an item.
+  `Theme.dictate` and `Theme.ask` are the colours of the two modes; asking also moves differently (`SwordArt._orbit`, `sparks.rise(inward)`).
+  `screens.py` (`ScreenArt`) is each theme's effect over the whole screen: always see-through, drawn small and enlarged.
   `render_sword.py OUT.png THEME` and `render_answer_box.py OUTDIR THEME` draw one theme.
 - **Esc** closes the answer box though it has no focus: `Hotkey.on_escape` on Ubuntu, `system.escape_down()` elsewhere.
 - **macOS and Windows:** `desktop.py` (Qt), `desktop_panel.py` (its control panel, a window of the running app, so saving needs
@@ -39,10 +42,15 @@ README, imported here:
 - **Logo:** `assets/logo.png` (the user's picture); `assets/make_icon.py` makes every icon and the website's logo from it.
 - **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.
   `assets/make_site.py` makes its pictures and sounds of the themes: run it after changing one.
+- **Names:** Parakeet spells names by ear; `names.py` puts them right by sound, from `assets/names.txt` and the user's own (`names`).
+  `assets/words.txt` holds ordinary words, which stay as they are. `tests/test_names.py` must pass after any change to these.
 - **Inside `dictate.py` and the shared files:**
   - `Recorder`: pw-record.
   - `Transcriber`: NVIDIA Parakeet from `models/` via onnx-asr, with Whisper as the fallback.
-  - `Ollama`: streams `/api/chat`; `Stream.cancel()` stops it at once.
+  - `Ollama`: streams `/api/chat`; `Stream.cancel()` stops it at once. Every request must use the same `num_ctx` (`CONTEXT`):
+    another size makes Ollama load the model again, which once added 12 seconds to every question. `preload` also
+    has a fresh model read its instructions while the user speaks. Tried in December 2026 and too often wrong for the default:
+    gemma3 1B, qwen3.5 0.8B and 2B (the last one also slow to start).
   - `Typer`: a uinput virtual keyboard for US and UK layouts.
   - `Hotkey`: evdev. Right Ctrl dictates; both Ctrl keys ask the AI.
   - `Popup`: the pill at the bottom of the screen. `SwordPopup` (the default, `listening_style`) draws a
@@ -51,7 +59,7 @@ README, imported here:
     neutral dark, violet only as the accent. `_draw_frame` draws its steel frame, running lights and sword;
     `_draw_halves` shows it in two halves while the AI thinks (`apart`), and `_on_split_click` maps clicks then.
   - `add_font` loads Pirata One from `assets/fonts` for the sword's words and the box's titles.
-  - `Effects`: sounds (`assets/sounds`, made by `assets/make_sounds.py`, played with pw-play) and `ScreenWave`.
+  - `Effects`: sounds (`assets/sounds`, made by `assets/make_sounds.py`, played with pw-play) and `ScreenWave`, the window for `ScreenArt`.
     `sword-join` plays while the microphone records: after changing it, `venv/bin/python tests/test_sword_sound.py` must pass,
     or holding the key in silence types stray words.
   - `pictures.py`: spots picture questions (`subject`; `thing` guesses for "show me a ...", and the AI answers if there is no picture)

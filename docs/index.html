@@ -163,15 +163,15 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
 </section>
 
 <section class="themes" id="themes">
-  <h2>Eight themes, each with its own sound</h2>
-  <p>Click one to hear its halves meet. In the app, a theme also changes the answer box, the control panel and Rush.</p>
+  <h2>Eight themes, each with its own sound and effects</h2>
+  <p>Click one to hear its halves meet. In the app, a theme also changes the answer box, the control panel and Rush, and sends its own see-through effect over your screen: lightning, petals, rising water, ice.</p>
   <ul>
     <li><button type="button" data-theme="classic" style="--tint: #FF5A66"><span class="halves"><img src="themes/classic.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/classic.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Crimson and violet</strong>A sword with lightning</button></li>
     <li><button type="button" data-theme="kaizen" style="--tint: #E8B73A"><span class="halves"><img src="themes/kaizen.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/kaizen.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Kaizen</strong>The KaizenAI sign in black and gold</button></li>
     <li><button type="button" data-theme="samurai" style="--tint: #FF5B4F"><span class="halves"><img src="themes/samurai.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/samurai.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Samurai</strong>A helmet and mask before a red sun</button></li>
     <li><button type="button" data-theme="purple" style="--tint: #C77DFF"><span class="halves"><img src="themes/purple.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/purple.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Dark purple</strong>A spell book and its magic circle</button></li>
     <li><button type="button" data-theme="teal" style="--tint: #3FE0CB"><span class="halves"><img src="themes/teal.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/teal.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Teal</strong>A whale that sings</button></li>
-    <li><button type="button" data-theme="ember" style="--tint: #FF9A4A"><span class="halves"><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Dragon fire</strong>A battle axe in flames</button></li>
+    <li><button type="button" data-theme="ember" style="--tint: #FF9A4A"><span class="halves"><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Dragon fire</strong>A horned dragon with burning wings</button></li>
     <li><button type="button" data-theme="frost" style="--tint: #8CC4FF"><span class="halves"><img src="themes/frost.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/frost.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Frost</strong>A crown that grows ice</button></li>
     <li><button type="button" data-theme="yinyang" style="--tint: #E9E6DC"><span class="halves"><img src="themes/yinyang.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/yinyang.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Yin and yang</strong>The turning sign and two streams</button></li>
   </ul>
@@ -197,12 +197,12 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
       <div>
         <ol>
           <li>Open the installer. If Windows shows a blue warning, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-          <li>It appears beside the clock. For now you get version 1.3, which still has the old name, Voice Tools.</li>
+          <li>It appears beside the clock. It replaces Voice Tools, its old name, and your settings stay.</li>
           <li>Hold <strong>Right Ctrl</strong> and speak.</li>
         </ol>
         <p class="note">Windows warns because the app isn’t signed with a paid certificate. The code is public if you want to check it.</p>
       </div>
-      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/download/v1.3.0/VoiceTools-Windows.exe">Download for Windows</a>
+      <a class="button" href="https://github.com/LOSSPECTRE/voice-tools/releases/latest/download/RagnarokOS-Windows.exe">Download for Windows</a>
     </article>
     <article class="system" data-os="mac">
       <div><h3>macOS</h3><small>Intel chip: macOS 13.4 or newer<br>Apple chip (M1 and later): macOS 14 or newer. Beta</small></div>
@@ -229,6 +229,7 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
   <dl>
     <div><dt>To ask Rush, add Ollama</dt><dd>Install the free <a href="https://ollama.com">Ollama</a>, then paste this into a terminal and press Enter. You only do it once.<span class="command"><code id="pull">ollama pull gemma4:e2b-it-qat</code><button type="button" id="copy" aria-label="Copy the command">Copy</button></span><span id="copied" class="unseen" role="status"></span>The AI needs about 4 GB of free memory. Dictation works without it.</dd></div>
     <div><dt>What leaves your computer</dt><dd>Your voice, your dictation and your chats stay on it and aren’t saved. If you switch pictures on, only the name of what you want to see is sent to Wikipedia or Openverse.</dd></div>
+    <div><dt>Names come out right</dt><dd>It knows famous names that speech recognition often misspells. Add your friends, family and company in the control panel, which opens with <strong>Ctrl + Alt + P</strong> (on a Mac, <strong>Control + Option + P</strong>).</dd></div>
     <div><dt>Dictation is in English</dt><dd>That is what the most accurate model understands. You can choose Whisper in the settings for other languages.</dd></div>
     <div><dt>Rush can be wrong</dt><dd>It’s a small AI that fits on a laptop. Check facts that matter.</dd></div>
   </dl>

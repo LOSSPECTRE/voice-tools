@@ -16,6 +16,7 @@ import urllib.parse
 
 import numpy as np
 
+import names
 import pictures
 import rush
 
@@ -62,6 +63,10 @@ DEFAULTS = {
     "trailing_space": True,
     # Drop the full stop Whisper puts at the end ("?" and "!" are kept)
     "remove_final_period": True,
+    # Puts well-known names right by their sound (names.py)
+    "known_names": True,
+    # Your own names and words, spelled your way: ["Losspectre", "Kaizen = kai zen"]. After "=": what it hears instead
+    "names": [],
     # Pause between simulated key presses; raise it if an app drops letters
     "key_delay_ms": 3,
     # Keep a copy of the latest dictation in last-recording.wav (for fixing accuracy problems)
@@ -79,9 +84,15 @@ DEFAULTS = {
     # A see-through wave of light over the whole screen when the halves meet
     "screen_wave": True,
 
+    # The control panel: colours of the "theme", or of the theme with this name; size of its letters (1 is normal)
+    "panel_colours": "theme",
+    "panel_text": 1.0,
+
     # AI mode: hold these keys instead and ask a question out loud. A local AI model
     # in Ollama answers it in a small box on screen. "" turns the mode off.
     "prompt_hotkey": "leftctrl+rightctrl",
+    # Press these together to open the control panel; "" turns it off
+    "panel_hotkey": "ctrl+alt+p",
     # "answer": show the AI's answer in the box. "type": rewrite what you said as a
     # clear prompt for an AI and type it into the text box instead (the old behaviour).
     "prompt_action": "answer",
@@ -105,7 +116,7 @@ DEFAULTS = {
         "errors. Do not add anything new. Do not answer or carry out the request. Write in the first "
         "person, as the user. Output only the rewritten prompt, as one plain paragraph."),
     "ollama_url": "http://localhost:11434",
-    # How long Ollama keeps the model in memory after use (it needs about 3 GB)
+    # How long Ollama keeps the model in memory after use (the default one needs about 4 GB)
     "prompt_keep_alive": "5m",
     # "type" gives up after this long and types what you said
     "prompt_timeout_seconds": 90,
@@ -168,6 +179,12 @@ class Transcriber:
         self.ready = threading.Event()
         self.downloading = False
         self.download_began = 0.0
+        english = cfg["engine"] == "parakeet" or cfg["language"] == "en"  # the list of ordinary words is English
+        self.names = names.Names(cfg if english else {**cfg, "known_names": False})
+
+    def learn(self, cfg):
+        """The names in the settings have changed."""
+        self.names = Transcriber(cfg).names
 
     def progress(self):
         """How much of the speech model has arrived, 0..1."""
@@ -273,10 +290,26 @@ class Transcriber:
         text = re.sub(r"\s+", " ", self._recognize(audio)).strip()
         if re.sub(r"[^a-z ]", "", text.lower()).strip() in HALLUCINATIONS and audio.size < SAMPLE_RATE * 3:
             return ""
-        return text
+        try:
+            return self.names.fix(text)
+        except Exception as err:  # never lose what was said
+            log.warning("names: %s", type(err).__name__)
+            return text
 
 
 # --------------------------------------------------------------------------- AI
+
+# What the control panels offer to download: (name in Ollama, what it is like, size in GB)
+# best one first: ready_model() falls back on them in this order
+MODELS = (("gemma4:e2b-it-qat", "smartest", 4.3), ("gemma3:1b-it-qat", "fastest, more mistakes", 1.0))
+
+
+def model_words(name, installed):
+    """How a model is shown in the list of the control panel."""
+    about = {n: (what, size) for n, what, size in MODELS}.get(name)
+    words = f"{name}  ({about[0]})" if about else name
+    return words if name in installed else words + (f" - download {about[1]:g} GB" if about else " - not installed")
+
 
 class Stream:
     """Lets another thread stop a request to Ollama at once (closing the box stops the AI)."""
@@ -298,11 +331,21 @@ class Stream:
 class Ollama:
     """A local AI model run by Ollama (free, offline): answers questions, rewrites prompts."""
 
+    CONTEXT = 2048  # tokens the model can see at once; the same everywhere, see preload()
+
     def __init__(self, cfg):
         self.cfg = cfg
         url = urllib.parse.urlsplit(cfg["ollama_url"])
         self.host, self.port = url.hostname or "localhost", url.port or 11434
         self.model = cfg["prompt_model"]
+
+    def ready_model(self):
+        """The chosen model, or if it isn't installed another one that is, best one first."""
+        there = self.models()
+        if not there or self.model in there or self.model + ":latest" in there:
+            return self.model
+        known = [name for name, *_ in MODELS if name in there]
+        return known[0] if known else self.model
 
     def _call(self, method, path, body=None, timeout=10):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
@@ -318,10 +361,18 @@ class Ollama:
             conn.close()
 
     def preload(self):
-        """Load the model while the user is still speaking, so the answer starts sooner."""
+        """Load the model while the user is still speaking, so the answer starts sooner. The context size must be the
+        one the question uses, or Ollama loads the model all over again. A model that was not loaded yet also reads its
+        instructions now; a loaded one still remembers them, and the chat so far."""
         try:
-            self._call("POST", "/api/generate", {"model": self.model,
-                                                 "keep_alive": self.cfg["prompt_keep_alive"]}, 120)
+            body = {"model": self.ready_model(), "stream": False, "think": False,
+                    "keep_alive": self.cfg["prompt_keep_alive"], "options": {"num_ctx": self.CONTEXT, "num_predict": 1}}
+            if self.is_loaded():
+                self._call("POST", "/api/generate", body, 120)
+            else:
+                system = self.instructions() if self.cfg["prompt_action"] == "answer" else self.cfg["prompt_instructions"]
+                self._call("POST", "/api/chat", {**body, "messages": [{"role": "system", "content": system},
+                                                                      {"role": "user", "content": "Hi"}]}, 120)
         except Exception as err:
             log.warning("could not preload %s: %s", self.model, err)
 
@@ -332,9 +383,40 @@ class Ollama:
         except Exception:
             return None
 
+    def pull(self, name, on_part, stream=None):
+        """Downloads a model with Ollama. on_part(0..1) is called as it arrives. RuntimeError or OSError if it fails;
+        what has arrived is kept, so the next try goes on from there."""
+        stream = stream or Stream()
+        conn = stream.conn = http.client.HTTPConnection(self.host, self.port, timeout=300)
+        sizes = {}
+        try:
+            conn.request("POST", "/api/pull", json.dumps({"model": name, "stream": True}), {"Content-Type": "application/json"})
+            r = conn.getresponse()
+            if r.status != 200:
+                raise RuntimeError(f"Ollama answered HTTP {r.status}")
+            for line in r:
+                if stream.cancelled:
+                    return False
+                found = json.loads(line or b"{}")
+                if found.get("error"):
+                    raise RuntimeError(found["error"])
+                if found.get("total"):
+                    sizes[found["digest"]] = found.get("completed", 0), found["total"]
+                    on_part(sum(a for a, _ in sizes.values()) / sum(b for _, b in sizes.values()))
+                if found.get("status") == "success":
+                    return True
+            raise RuntimeError("the download ended early")
+        except (OSError, http.client.HTTPException, ValueError):
+            if stream.cancelled:
+                return False
+            raise
+        finally:
+            conn.close()
+
     def is_loaded(self):
         try:
-            return any(self.model in (m.get("name"), m.get("model"))
+            model = self.ready_model()
+            return any(model in (m.get("name"), m.get("model"))
                        for m in self._call("GET", "/api/ps", timeout=3).get("models", []))
         except Exception:
             return False
@@ -343,7 +425,7 @@ class Ollama:
         """Streams the model's reply. on_text(text_so_far) is called as words arrive.
         Returns the whole reply, or None if the stream was cancelled."""
         stream = stream or Stream()
-        body = {"model": self.model, "stream": True, "think": False,
+        body = {"model": self.ready_model(), "stream": True, "think": False,
                 "keep_alive": self.cfg["prompt_keep_alive"], "messages": messages, "options": options}
         conn = stream.conn = http.client.HTTPConnection(self.host, self.port, timeout=180)
         parts = []
@@ -379,15 +461,19 @@ class Ollama:
 
     PICTURE = re.compile(r"^[\s*`]*PICTURE:\s*([^\n]{2,80})", re.M)  # the AI asks for a picture, see answer()
 
-    def answer(self, question, on_text, stream, history=()):
-        """history: the chat so far, as messages, oldest first."""
+    def instructions(self):
+        """What the AI is told before every question."""
         system = f"Your name is {rush.NAME}. " + self.cfg["answer_instructions"] + time.strftime(f" Today is %A, {time.localtime().tm_mday} %B %Y.")
         if self.cfg["web_pictures"]:
             system += (" This app can show pictures, so never say that you can't. Only when the user asks to see "
                        "something, reply with just PICTURE: and its full name, for example PICTURE: Eiffel Tower. "
                        "Answer every other question in words.")
-        return self.chat([{"role": "system", "content": system}, *history, {"role": "user", "content": question}],
-                         {"temperature": 0.3, "num_ctx": 2048, "num_predict": 700}, on_text, stream)
+        return system
+
+    def answer(self, question, on_text, stream, history=()):
+        """history: the chat so far, as messages, oldest first."""
+        return self.chat([{"role": "system", "content": self.instructions()}, *history, {"role": "user", "content": question}],
+                         {"temperature": 0.3, "num_ctx": self.CONTEXT, "num_predict": 700}, on_text, stream)
 
     def rewrite(self, text, progress):
         """Returns the prompt; progress(words_so_far) is called while the model writes."""
@@ -398,7 +484,7 @@ class Ollama:
         try:
             out = self.chat([{"role": "system", "content": self.cfg["prompt_instructions"]},
                              {"role": "user", "content": f"<dictation>{text}</dictation>"}],
-                            {"temperature": 0.2, "num_ctx": 2048, "num_predict": 600},
+                            {"temperature": 0.2, "num_ctx": self.CONTEXT, "num_predict": 600},
                             lambda s: progress(len(s.split())), stream)
         finally:
             timer.cancel()
@@ -464,7 +550,14 @@ class Answers:
     """Answers a question in the box (self.card), in words or with a picture. Runs in a thread;
     self.ui(function, ...) runs something in the window's thread, self.decode_picture(bytes) opens a picture."""
 
-    NO_AI = "Ollama, which runs it, may be stopped. Check with:\nsystemctl status ollama"
+    def no_ai(self):
+        """What to do when the AI can't be reached."""
+        there = self.ollama.models()
+        if there is None:
+            return "Ollama, the free program that runs it, isn't running. If you don't have it yet, get it from ollama.com."
+        if self.ollama.ready_model() not in there:
+            return "Its model isn't installed yet. Open the control panel, go to Ask the AI and click Download."
+        return "It may need more free memory. Close a few big programs, then ask again."
 
     def _find_picture(self, gen, wanted, stream, sure=True):
         """Get a picture from the internet and show it. Returns False if there is none and it was
@@ -523,7 +616,7 @@ class Answers:
         except Exception as err:
             log.warning("AI answer failed: %s", err)
             self.ui(self.card.fail, gen, "Couldn't reach the AI model.",
-                    self.NO_AI)
+                    self.no_ai())
             return
         if text is None:
             log.info("answer stopped after %.1fs", time.time() - t)

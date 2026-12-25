@@ -108,7 +108,7 @@ def pages():
        p.isVisible() and on_disk() == START and not p._changes() and not p.bar.height())
     ok("it says that dictation is ready",
        "Dictation is ready" in p.state.text() and p.state_why.text() == f"Hold {system.label('rightctrl')} and speak.")
-    ok("it knows the AI models", "ready" in p.ai_state.text() and p.model_box.count() == 2)
+    ok("it knows the AI models", "ready" in p.ai_state.text() and p.model_box.count() == 2 + sum(m[0] not in installed[0] for m in core.MODELS))
     pump(1.5 if OUT else 0)
     for i, page in enumerate(p.PAGES):
         p.side.group.button(i).click(); pump(1.0 if OUT else 0.3)
@@ -190,6 +190,14 @@ def choosing_keys():
     ask.click(); QTest.keyClick(p, Qt.Key.Key_Escape)
     ok("Esc stops choosing", p.capture is None and app.keys.isActive())
     p._undo(); pump(0.1)
+    real, down = system._down, set(); system._down = lambda code: code in down
+    p.close(); down |= {"leftctrl", "rightalt"}; pump(0.1); down.add("p"); pump(1, p.isVisible)
+    ok("Ctrl+Alt+P opens the panel", p.isVisible())
+    p.close(); down |= {"leftshift"}; down.discard("p"); pump(0.1); down.add("p"); pump(0.2)
+    ok("with Shift too it is another shortcut", not p.isVisible())
+    system._down = real; p.open()
+    app.save({"names": ["Losspectre"]})
+    ok("new names are used at once", app.transcriber.names.fix("ask loss spectre") == "ask Losspectre"); p._undo()
     listens = hold(mic, "rightctrl"); dictate.click()
     ok("choosing while it listens ends that", listens and not mic.on and not app.recording)
     keys.clear(); QTest.keyClick(p, Qt.Key.Key_Escape)
@@ -244,7 +252,16 @@ def models():
         ok("and opens the right page", asked == ["Accessibility"])
         may["type"] = True
     installed[0] = ["gemma3:4b"]; p._find_models(); pump(1, lambda: p.rush.mood == "sad")
-    ok("an AI model that is not installed", "not installed" in p.ai_state.text() and "ollama pull" in p.model_why.text())
+    ok("an AI model that is not installed", "not installed" in p.ai_state.text() and p.pull_btn.text() == "Download" and not p.pull_btn.isHidden())
+    def pull(self, name, on_part, stream=None):
+        for x in (0.2, 0.6, 1):
+            on_part(x); time.sleep(0.15)
+        installed[0] = installed[0] + [name]
+        return True
+    core.Ollama.pull = pull
+    p._pull(); pump(1, lambda: "60%" in p.model_why.text()); ok("a download shows how far it is", "60%" in p.model_why.text() and p.pull_btn.text() == "Stop")
+    pump(2, lambda: p.rush.mood == "done"); ok("and then the model is there", p.rush.mood == "done" and p.pull_btn.isHidden())
+    installed[0] = ["gemma3:4b"]; p._find_models(); pump(1, lambda: p.rush.mood == "sad")
     p.side.group.button(3).click(); pump(1.2 if OUT else 0.3); shot(p, "panel-no-model")
     p.model_box.setCurrentIndex(0); p._save(); pump(1, lambda: p.rush.mood == "done")
     ok("choose one that is", app.ollama.model == "gemma3:4b" and "ready" in p.ai_state.text() and "gemma3" in app.card.model_name)
@@ -267,6 +284,10 @@ def trying_it_out():
         ok(f"theme {theme.key}: the panel and Rush follow at once", (p.styleSheet() == before) == (theme.key == "classic")
            and p.banner.theme.key == theme.key and p.figure.rush.body == desktop.rush.COATS[theme.rush][1])
     ok("but not the app before it is saved", app.card.theme.key == "classic")
+    p._set("panel_colours", "frost"); p._set("panel_text", 1.3)
+    ok("the panel can wear another theme, with bigger letters", p.look.key == "frost" and p.theme.key == "yinyang" and "19.5px" in p.styleSheet())
+    p._set("panel_colours", "theme"); p._set("panel_text", 1.0); p.gallery.button(4).click()
+    ok("a click on a picture chooses the theme", p.cfg["theme"] == "teal")
     p._set("theme", "classic")
     p._preview_answer(); pump(3, lambda: p.card.answer); esc = [True]
     real, system.escape_down = system.escape_down, lambda: esc[0]; pump(1, lambda: p.card.closing)
