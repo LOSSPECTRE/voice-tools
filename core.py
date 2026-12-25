@@ -150,6 +150,7 @@ HALLUCINATIONS = {"thank you", "thanks for watching", "thank you for watching", 
 PARAKEET_DIR = os.path.join(DATA, "models", "parakeet-tdt-0.6b-v2-int8")
 PARAKEET_REPO = "istupakov/parakeet-tdt-0.6b-v2-onnx"
 PARAKEET_FILES = ["config.json", "vocab.txt", "nemo128.onnx", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx"]
+PARAKEET_BYTES = 646_251_576  # all of them together
 
 
 class Transcriber:
@@ -161,6 +162,20 @@ class Transcriber:
         self.model = None
         self.ready = threading.Event()
         self.downloading = False
+        self.download_began = 0.0
+
+    def progress(self):
+        """How much of the speech model has arrived, 0..1."""
+        here = 0
+        for folder, _, files in os.walk(PARAKEET_DIR):
+            for name in files:
+                try:
+                    found = os.stat(os.path.join(folder, name))
+                except OSError:  # finished just now, so it has another name
+                    continue
+                if not name.endswith(".incomplete") or found.st_mtime >= self.download_began:  # not a leftover
+                    here += found.st_size
+        return min(1.0, here / PARAKEET_BYTES)
 
     def load(self):
         t = time.time()
@@ -186,6 +201,7 @@ class Transcriber:
         if not all(os.path.exists(os.path.join(PARAKEET_DIR, f)) for f in PARAKEET_FILES):
             from huggingface_hub import snapshot_download  # continues where an interrupted download stopped
             log.info("downloading the speech model (about 620 MB, one time)")
+            self.download_began = time.time()
             self.downloading = True
             try:
                 snapshot_download(PARAKEET_REPO, local_dir=PARAKEET_DIR, allow_patterns=PARAKEET_FILES)
@@ -303,6 +319,13 @@ class Ollama:
                                                  "keep_alive": self.cfg["prompt_keep_alive"]}, 120)
         except Exception as err:
             log.warning("could not preload %s: %s", self.model, err)
+
+    def models(self):
+        """Names of the installed AI models, or None if Ollama does not answer."""
+        try:
+            return sorted(m["name"] for m in self._call("GET", "/api/tags", timeout=3)["models"])
+        except Exception:
+            return None
 
     def is_loaded(self):
         try:

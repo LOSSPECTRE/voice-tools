@@ -1,7 +1,8 @@
 """Voice Tools for macOS and Windows: the same dictation, sword, answer box and Rush as on Ubuntu.
 
 It lives in the menu bar (macOS) or the notification area (Windows). The shared parts are in core.py
-(speech, AI, chat) and swordart.py (drawing); system.py holds what differs between the two systems.
+(speech, AI, chat) and swordart.py (drawing); system.py holds what differs between the two systems, and
+desktop_panel.py is the control panel.
 
     python desktop.py            run it
     python desktop.py --check [speech.wav]    load everything, draw the windows once, and quit (used by the
@@ -12,15 +13,16 @@ import logging
 import logging.handlers
 import math
 import os
+import shutil
 import sys
 import threading
 import time
 
 import cairo
 import certifi
-from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon, QImage,
-                           QImageReader, QLinearGradient, QPainter, QPixmap)
+                           QImageReader, QLinearGradient, QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -32,13 +34,16 @@ import pictures
 import rush
 import system
 from core import DATA, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber, clean_prompt, log
-from swordart import CardArt, SwordArt, WaveArt, diamond, draw_gem, ease
+from qtdraw import paint_cairo, sword_art
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease
 
 CONFIG = os.path.join(DATA, "config.json")
+SHOW = os.path.join(DATA, "show-panel")  # a second start leaves this file for the app that already runs
 OVERLAY = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
            | Qt.WindowType.NoDropShadowWindowHint)
 STYLE = """
 #box { background-color: #131118; border: 1px solid #4A4556; border-radius: 3px; }
+#inside { background-color: #131118; }
 QLabel { color: #F2F0F7; font-size: 16px; background: transparent; }
 #title { font-family: "Pirata One"; font-size: 24px; color: #F0E9FF; }
 #status { font-family: "Pirata One"; font-size: 20px; }
@@ -64,18 +69,39 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 """
 
 
-def paint_cairo(widget, painter, draw):
-    """Runs draw(cairo context) and shows the result on the widget, sharp on any screen."""
-    scale = widget.devicePixelRatioF()
-    w, h = math.ceil(widget.width() * scale), math.ceil(widget.height() * scale)
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-    cr = cairo.Context(surface)
-    cr.scale(scale, scale)
-    draw(cr)
-    surface.flush()
-    image = QImage(surface.get_data(), w, h, surface.get_stride(), QImage.Format.Format_ARGB32_Premultiplied)
-    image.setDevicePixelRatio(scale)
-    painter.drawImage(0, 0, image)
+def usable(cfg):
+    """config.json can be edited by hand: settings that can't work get their usual value back."""
+    number = lambda v: isinstance(v, (int, float)) and 0 <= v <= 5000  # noqa: E731
+    for key, usual in core.DEFAULTS.items():
+        value = cfg[key]
+        good = number(value) if isinstance(usual, (int, float)) else isinstance(value, str)
+        if key == "language":
+            good = good or value is None
+        elif key == "prompt_keep_alive":
+            good = good or isinstance(value, int)
+        elif key == "answer_box_position":
+            good = value == "center" or (isinstance(value, dict) and all(number(v) for v in value.values()))
+        if not good:
+            log.warning("the value of %s in config.json can't be used; taking the usual one", key)
+            cfg[key] = usual
+    return cfg
+
+
+def write_config(changes):
+    """Puts the changed settings in config.json and leaves everything else in it alone."""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            found = json.load(f)
+        if not isinstance(found, dict):
+            raise ValueError("config.json does not hold settings")
+    except FileNotFoundError:
+        found = {}
+    except ValueError:  # broken by hand: keep a copy, then start again
+        shutil.copy2(CONFIG, CONFIG + ".broken")
+        found = {}
+    with open(CONFIG + ".new", "w", encoding="utf-8") as f:
+        json.dump({**found, **changes}, f, indent=2)
+    os.replace(CONFIG + ".new", CONFIG)  # all at once: never half a file
 
 
 def overlay(window, clicks_pass=False):
@@ -144,7 +170,7 @@ class Sword(SwordArt, QWidget):
     def __init__(self, recorder, effects):
         super().__init__()
         overlay(self, clicks_pass=True)
-        self.art = {name: self._load(name) for name in self.COLOURS}
+        self.art = {name: sword_art(name) for name in self.COLOURS}
         self.recorder, self.effects = recorder, effects
         self.mode, self.text, self.accent = "idle", "", self.RED
         self.vis, self.closing = 0.0, False
@@ -219,11 +245,165 @@ class Sword(SwordArt, QWidget):
         painter.drawText(strip, Qt.AlignmentFlag.AlignCenter, self.text)
 
 
+class Pill(QWidget):
+    """The plain listening box, which uses less processor power. Has the same methods as the sword."""
+
+    PAD, HIGH = 28, 58
+    W, H = 640, HIGH + 2 * PAD
+    TEXT_X = 56          # where the words start, from the pill's left edge
+    BARS, STEP = 17, 6   # sound level bars
+    FADE = 0.3
+    COLOURS = {"red": (1, 0.36, 0.40), "violet": (0.655, 0.545, 0.98)}
+
+    def __init__(self, recorder):
+        super().__init__()
+        overlay(self, clicks_pass=True)
+        self.recorder = recorder
+        self.mode, self.text, self.accent = "idle", "", "red"
+        self.levels = [0.0] * self.BARS
+        self.vis, self.closing = 0.0, False
+        self.want_w = self.cur_w = 200.0  # the pill's width, and the width drawn right now
+        self.t0 = self.last_tick = time.time()
+        self.words = QFont()
+        self.words.setPixelSize(17)
+        self.words.setWeight(QFont.Weight.Medium)
+        self.setFixedSize(self.W, self.H)
+        self.timer = QTimer(self, interval=20, timeout=self._tick)
+        self.hider = QTimer(self, singleShot=True, timeout=self.hide_popup)
+
+    def show_state(self, mode, text="", hide_after=None, accent=None):
+        """mode: listening | working | info | error"""
+        self.hider.stop()
+        appearing = self.closing or not self.isVisible()
+        if mode == "listening" and (appearing or self.mode != "listening"):
+            self.levels = [0.0] * self.BARS
+        self.accent = accent or (self.accent if self.mode != "idle" and mode != "listening" else "red")
+        self.closing, self.mode, self.text, self.t0 = False, mode, text, time.time()
+        bars = 18 + self.BARS * self.STEP if mode == "listening" else 0
+        self.want_w = min(self.W - 2 * self.PAD, self.TEXT_X + QFontMetricsF(self.words).horizontalAdvance(text) + bars + 26)
+        if appearing:
+            self.cur_w = self.want_w
+        if hide_after:
+            self.hider.start(int(hide_after * 1000))
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        self.move(area.x() + (area.width() - self.W) // 2, area.y() + area.height() - self.H - 36 + self.PAD)
+        self.show()
+        if not self.timer.isActive():
+            self.last_tick = time.time()
+            self.timer.start()
+
+    def hide_popup(self):
+        self.closing = self.isVisible()
+
+    def _tick(self):
+        now = time.time()
+        dt, self.last_tick = min(0.1, now - self.last_tick), now
+        self.vis = min(1.0, max(0.0, self.vis + (-dt if self.closing else dt) / self.FADE))
+        self.cur_w += (self.want_w - self.cur_w) * min(1.0, dt * 10)
+        if self.mode == "listening":
+            level = 0.0 if self.closing else min(1.0, self.recorder.level)
+            for i, bar in enumerate(self.levels):  # tallest in the middle, each with its own rhythm
+                shape = math.sin(math.pi * (i + 1) / (self.BARS + 1)) ** 0.7
+                target = level * shape * (0.7 + 0.3 * math.sin((now - self.t0) * 8.5 + i * 1.7))
+                self.levels[i] = bar + (target - bar) * min(1.0, dt * (20 if target > bar else 7.5))
+        if self.closing and self.vis <= 0:
+            self.closing, self.mode = False, "idle"
+            self.timer.stop()
+            self.hide()
+        self.update()
+
+    def paintEvent(self, _event):
+        t, shown = time.time() - self.t0, ease(self.vis)
+        colour = lambda rgb, alpha=1.0: QColor.fromRgbF(*rgb, min(1.0, alpha))  # noqa: E731
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+        p.setOpacity(shown)
+        p.translate(0, 26 * (1 - shown))  # slides up while it fades in
+        box = QRectF((self.W - self.cur_w) / 2, self.PAD, self.cur_w, self.HIGH)
+        p.setPen(Qt.PenStyle.NoPen)
+        for grow in range(10, 0, -1):  # soft shadow: many faint layers
+            p.setBrush(colour((0, 0, 0), 0.004 * (11 - grow)))
+            p.drawRoundedRect(box.adjusted(-grow, 3 - grow, grow, 3 + grow), self.HIGH / 2 + grow, self.HIGH / 2 + grow)
+        p.setPen(QPen(colour((1, 1, 1), 0.13), 1))
+        p.setBrush(colour(SURFACE_RGB, 0.98))
+        p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), self.HIGH / 2, self.HIGH / 2)
+
+        p.setPen(Qt.PenStyle.NoPen)
+        at, accent = QPointF(box.x() + 31, self.H / 2), self.COLOURS[self.accent]
+        if self.mode == "listening":
+            for k in range(2):  # rings that spread out from the dot
+                ring = (t * 0.6 + k / 2) % 1
+                p.setBrush(colour(accent, 0.34 * (1 - ring)))
+                p.drawEllipse(at, 7 + 11 * ring, 7 + 11 * ring)
+            p.setBrush(colour(accent))
+            p.drawEllipse(at, 7 + 2 * max(self.levels), 7 + 2 * max(self.levels))
+        elif self.mode == "working":
+            for i in range(3):
+                phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.9)
+                p.setBrush(colour((0.95, 0.94, 0.97), 0.3 + 0.6 * phase))
+                p.drawEllipse(at + QPointF(i * 9 - 9, 2 - 5 * phase), 3, 3)
+        elif self.mode == "error":
+            p.setBrush(colour(AMBER_RGB))
+            p.drawEllipse(at, 10.5, 10.5)
+            p.setPen(QPen(colour(SURFACE_RGB), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(at - QPointF(0, 5), at + QPointF(0, 0.8))
+            p.drawPoint(at + QPointF(0, 5.2))
+        else:
+            p.setBrush(colour((0.43, 0.84, 0.58)))
+            p.drawEllipse(at, 6 * ease(t / 0.45), 6 * ease(t / 0.45))
+
+        p.save()
+        p.setClipRect(box.adjusted(0, 0, -14, 0))  # the words stay inside while the pill changes width
+        p.setFont(self.words)
+        p.setPen(colour((0.95, 0.94, 0.97), ease(t / 0.32)))
+        p.drawText(QRectF(box.x() + self.TEXT_X, box.y(), self.W, self.HIGH), Qt.AlignmentFlag.AlignVCenter, self.text)
+        p.restore()
+        if self.mode == "listening":
+            x = box.right() - 26 - (self.BARS - 1) * self.STEP
+            for i, level in enumerate(self.levels):
+                half = 0.8 + 0.7 * math.sin(t * 4 - i * 0.6) ** 2 + 15 * level
+                p.setPen(QPen(colour(accent, 0.5 + level), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(x + i * self.STEP, at.y() - half), QPointF(x + i * self.STEP, at.y() + half))
+
+
 # --------------------------------------------------------------------------- answer box
+
+def height_for(layout, width):
+    """How tall it wants to be, with its words wrapped at this width."""
+    layout.invalidate()
+    layout.activate()
+    return layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.sizeHint().height()
+
 
 class Label(QLabel):
     def get_text(self):  # the name core.Chat uses
         return self.text()
+
+
+class Before(QWidget):
+    """What the box showed a moment ago. It fades out on top of what it shows now."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.picture, self.left = QPixmap(), 0.0  # left: how much of it is still there, 1..0
+        self.hide()
+
+    def keep(self, widget):
+        self.picture, self.left = widget.grab(), 1.0
+        self.setGeometry(0, 0, widget.width(), 2000)  # also over what appears below it
+        self.show()
+
+    def fade(self, by):
+        self.left = max(0.0, self.left - by)
+        self.setVisible(self.left > 0)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setOpacity(ease(self.left))
+        painter.drawPixmap(0, 0, self.picture)
+        end = self.picture.deviceIndependentSize().height()
+        painter.fillRect(QRectF(0, end, self.width(), self.height() - end), QColor("#131118"))
 
 
 class Overlay(QWidget):
@@ -241,15 +421,16 @@ class Overlay(QWidget):
 class AnswerCard(CardArt, Chat, QWidget):
     """The answer box. Has the same methods as the one in dictate.py, which core.Answers calls."""
 
+    FADE = 0.27  # seconds from the waiting to the answer, or to a picture
     fed = Signal(int, str)
 
-    def __init__(self, model, effects):
+    def __init__(self, model, effects, position=None):
         super().__init__()
         overlay(self)
         self.setStyleSheet(STYLE)
         self.setWindowTitle(rush.NAME)
-        self.model_name = rush.NAME + " \u00b7 " + model.split(":")[0]
-        self.effects = effects
+        self.set_model(model)
+        self.effects, self.position = effects, position
         self.on_close = self.on_ask = None
         self.turns, self.at, self.asked = [], 0, ""
         self.gen, self.busy, self.failed, self.answer, self.picture = 0, False, False, "", None
@@ -258,6 +439,8 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.apart = self.closing = False
         self.shown = 1.0      # paint_halves uses it; the window's own opacity does the fading
         self.fade = 0.0
+        self.part = self.was = None      # what the box shows, and what it showed before
+        self.tall = self.want_tall = 0   # the height of that part now, and where it is going
         self.max_height = 480
         self.rush = rush.Rush()
         self.art = SwordArt._load("violet", self.BLADE * 2)  # twice the size, for sharp screens
@@ -273,6 +456,9 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.pill.setStyleSheet(STYLE)
         overlay(self.pill)
         self.pill.clicked.connect(self.expand)
+
+    def set_model(self, model):
+        self.model_name = rush.NAME + " \u00b7 " + model.split(":")[0]
 
     @staticmethod
     def animated():
@@ -331,21 +517,26 @@ class AnswerCard(CardArt, Chat, QWidget):
             return line
 
         self.question.setContentsMargins(0, 31, 0, 0)
-        waiting = QVBoxLayout()
-        waiting.setContentsMargins(70, 0, 18, 0)
-        waiting.addWidget(self.status)
-        waiting.addWidget(self.hint)
+        self.middle = QWidget()  # shows as much of what is inside as fits its height
+        self.inside = QWidget(self.middle)
+        self.inside.setObjectName("inside")
+        self.inside.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.before = Before(self.middle)
+        parts = QVBoxLayout(self.inside)
+        parts.setContentsMargins(0, 0, 0, 0)
+        for widgets, margins in (((self.status, self.hint), (70, 0, 18, 0)),
+                                 ((self.view, self.image, self.caption, self.about), (18, 0, 18, 0))):
+            part = QVBoxLayout()
+            part.setContentsMargins(*margins)
+            part.setSpacing(3)
+            for w in widgets:
+                part.addWidget(w)
+            parts.addLayout(part)
         column = QVBoxLayout(box)
         column.setContentsMargins(0, 10, 0, 20)
         column.setSpacing(12)
         column.addLayout(row(self.question, self.mini_btn, self.close_btn, margins=(56, 0, 14, 0)))
-        column.addLayout(waiting)
-        body = QVBoxLayout()
-        body.setContentsMargins(18, 0, 18, 0)
-        body.setSpacing(3)
-        for w in (self.view, self.image, self.caption, self.about):
-            body.addWidget(w)
-        column.addLayout(body)
+        column.addWidget(self.middle)
         column.addLayout(row(self.back_btn, self.page, self.next_btn, self.reply, margins=(20, 0, 16, 0)))
         column.addLayout(row(self.footer, self.new_btn, self.stop_btn, self.copy_btn))
 
@@ -353,6 +544,10 @@ class AnswerCard(CardArt, Chat, QWidget):
 
     def _show_part(self, part):
         """part: waiting, answer or picture"""
+        if part != self.part:
+            if self.isVisible():
+                self.before.keep(self.inside)
+            self.was = self.part
         for name, widgets in (("waiting", (self.status, self.hint)), ("answer", (self.view,)),
                               ("picture", (self.image, self.caption, self.about))):
             for w in widgets:
@@ -360,16 +555,24 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.part = part
 
     def _fit(self):
-        """The window follows the height of what it shows; its top stays where it is."""
+        """The box follows the height of what it shows, smoothly while it is on screen."""
         if self.part == "answer":
             document = self.view.document()
             document.setTextWidth(self.WIDTH - 46)
             self.view.setFixedHeight(min(self.max_height, math.ceil(document.size().height()) + 4))
-        layout = self.box.layout()
-        layout.invalidate()
-        layout.activate()
-        height = max(layout.totalHeightForWidth(self.WIDTH), layout.sizeHint().height()
-                     if not layout.hasHeightForWidth() else 0)
+        self.want_tall = height_for(self.inside.layout(), self.WIDTH)
+        self.inside.setGeometry(0, 0, self.WIDTH, self.want_tall)
+        if not self.isVisible():
+            self.tall = self.want_tall
+        elif (self.tall != self.want_tall or self.before.left) and not self.timer.isActive():
+            self.last_tick = time.time()
+            self.timer.start()
+        self._lay_out()
+
+    def _lay_out(self):
+        """Gives everything its size; the top of the box stays where it is."""
+        self.middle.setFixedHeight(self.tall)
+        height = height_for(self.box.layout(), self.WIDTH)
         self.box.setGeometry(self.PAD + self.SIDE, self.LIFT + self.PAD - 4, self.WIDTH, height)
         self.setFixedSize(self.WIDTH + 2 * (self.PAD + self.SIDE), height + self.LIFT + 2 * self.PAD)
         self.over.setGeometry(self.rect())
@@ -401,16 +604,26 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.gap = max(self.gap, self.SIDE - 6.0 if fresh else 1.0)
         self.thinking(self.gen)
         if fresh:
-            area = QGuiApplication.primaryScreen().availableGeometry()
-            top = max(self.LIFT, (area.height() - 440) // 2)
-            self.max_height = max(160, min(540, area.height() - 16 - top - 233))
-            self.move(area.x() + (area.width() - self.width()) // 2, area.y() + top - (self.PAD - 4) - self.LIFT)
+            self._place()
             self.fade = 0.0
             self.setWindowOpacity(0)
             self.show()
         self.last_tick = time.time()
         self.timer.start()
         return self.gen
+
+    def _place(self):
+        """In the middle, or where answer_box_position puts its top right corner."""
+        screen = QGuiApplication.primaryScreen()
+        area, whole = screen.availableGeometry(), screen.geometry()
+        if isinstance(self.position, dict):
+            left = whole.x() + whole.width() - int(self.position.get("right", 60)) + self.PAD + self.SIDE - self.width()
+            top = max(area.y() + self.LIFT, whole.y() + int(self.position.get("top", 140)))
+        else:
+            left = area.x() + (area.width() - self.width()) // 2
+            top = area.y() + max(self.LIFT, (area.height() - 440) // 2)
+        self.max_height = max(160, min(540, area.y() + area.height() - 16 - top - 233))
+        self.move(left, top - (self.PAD - 4) - self.LIFT)
 
     def _waiting(self, status, hint="", footer=None):
         self.status.setText(status)
@@ -616,7 +829,13 @@ class AnswerCard(CardArt, Chat, QWidget):
         if self.closing:
             self.gap = max(self.gap, (self.SIDE - 8) * (1 - self.fade))
         self.setWindowOpacity(ease(self.fade))
-        if (self.gap >= 0.5) != was_split:
+        changing = self.tall != self.want_tall or self.before.left > 0
+        if changing:
+            gap = self.want_tall - self.tall
+            self.tall += int(math.copysign(math.ceil(abs(gap) * (1 - 0.84 ** (dt / 0.016))), gap)) if gap else 0
+            self.before.fade(dt / self.FADE)
+            self._lay_out()
+        elif (self.gap >= 0.5) != was_split:
             self._take_snapshot()
         self._move_rush(dt, now)
         self.over.update()
@@ -624,7 +843,7 @@ class AnswerCard(CardArt, Chat, QWidget):
             self.closing, self.gap = False, 0.0
             self.timer.stop()
             self.hide()
-        elif not (self.busy or self.closing or self.apart or self.gap > 0 or self.fade < 1
+        elif not (self.busy or self.closing or self.apart or self.gap > 0 or self.fade < 1 or changing
                   or now - max(self.done_at, self.mood_at, self.hit_at) < rush.CHEER + 0.3):
             self.timer.stop()
 
@@ -657,12 +876,14 @@ class AnswerCard(CardArt, Chat, QWidget):
         t = time.time() - self.t0
         glow = 0.55 + 0.45 * math.sin(t * 3.4) if self.busy else 0.0
         draw_gem(cr, x + 34, y + 57, 10.5, glow, 15)
-        if self.part != "waiting":
+        left = ease(self.before.left)
+        shown = 1 - left if self.part == "waiting" else left if self.was == "waiting" else 0
+        if not shown:
             return
         at = self.status.mapTo(self.box, QPoint(0, 0)).y() + self.status.height() / 2
         for i in range(1 if self.failed else 3):
             phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.8) if self.busy else 0.6
-            cr.set_source_rgba(*((0.98, 0.75, 0.36) if self.failed else (0.66, 0.50, 1)), 0.3 + 0.7 * phase)
+            cr.set_source_rgba(*((0.98, 0.75, 0.36) if self.failed else (0.66, 0.50, 1)), (0.3 + 0.7 * phase) * shown)
             diamond(cr, x + 28 + i * 12, y + at, 3 + 1.5 * phase, 4.5 + 2.5 * phase)
             cr.fill()
 
@@ -671,34 +892,113 @@ class AnswerCard(CardArt, Chat, QWidget):
 
 class App(Answers, QObject):
     later = Signal(object)
-    NO_AI = "Install Ollama from ollama.com and start it, then get the model once with:\nollama pull "
+
+    @property
+    def NO_AI(self):
+        return ("Install Ollama from ollama.com and start it, then get the model once with:\n"
+                f"ollama pull {self.cfg['prompt_model']}")
 
     def __init__(self):
         super().__init__()
         self.later.connect(lambda do: do(), Qt.ConnectionType.QueuedConnection)
         core.DEFAULTS.update(system.HOTKEYS)
-        self.cfg = core.load_config()
-        self.NO_AI += self.cfg["prompt_model"]
+        self.first_start = not os.path.exists(CONFIG)
+        self.cfg = usable(core.load_config())
         self.recorder = system.Recorder()
         self.transcriber = Transcriber(self.cfg)
         self.ollama = Ollama(self.cfg)
         self.effects = Effects(self.cfg)
-        self.popup = Sword(self.recorder, self.effects)
-        self.card = AnswerCard(self.cfg["prompt_model"], self.effects)
+        self.popup = self.make_popup(self.cfg, self.recorder, self.effects)
+        self.card = self.make_card(self.cfg, self.effects)
         self.card.on_ask, self.card.on_close = self.ask, self.stop_answer
         self.answer_stream = None
         self.mode, self.recording, self.busy, self.started_at = "dictate", False, False, 0.0
+        self.tray = self.panel = None
+        self.paused = False
+        self.keys = QTimer(self, interval=20, timeout=lambda: self.hotkey.poll())
+        self.waiter = QTimer(self, singleShot=True, timeout=self._start)
+        self._use_settings()
+
+    @staticmethod
+    def make_popup(cfg, recorder, effects):
+        """The listening box the user chose. The control panel uses this for its previews too."""
+        if cfg["listening_style"] == "sword":
+            try:
+                return Sword(recorder, effects)
+            except Exception as err:  # e.g. the pictures are missing: dictation must still work
+                log.warning("cannot show the sword (%s); using the plain box", err)
+        return Pill(recorder)
+
+    @staticmethod
+    def make_card(cfg, effects):
+        return AnswerCard(cfg["prompt_model"], effects, cfg["answer_box_position"])
+
+    # ----- settings
+
+    def save(self, changes):
+        """Keeps changed settings in config.json and uses them at once. OSError if they can't be written."""
+        write_config(changes)
+        self.on_cancel()  # the new keys would not notice that an old one is let go
+        changes = {key: value for key, value in changes.items() if self.cfg.get(key) != value}
+        self.cfg.update(changes)
+        self._use_settings()
+        self.hotkey.blocked = True  # until the keys that are down now are let go
+        if "listening_style" in changes:
+            self.popup.hide_popup()
+            self.popup = self.make_popup(self.cfg, self.recorder, self.effects)
+        if "engine" in changes or ("model" in changes and self.cfg["engine"] == "whisper"):
+            self.load_model()
+        if self.panel:
+            self.panel.saved_elsewhere(changes)
+
+    def _use_settings(self):
+        """Passes the settings on to what doesn't look in self.cfg by itself."""
+        cfg = self.cfg
+        self.ollama.model = cfg["prompt_model"]
+        self.card.set_model(cfg["prompt_model"])
+        self.card.position = cfg["answer_box_position"]
+        self.waiter.setInterval(int(cfg["start_delay_seconds"] * 1000))
+        system.pause = max(0, cfg["key_delay_ms"]) / 1000
         actions = (self.on_down, self.on_mode, self.on_up, self.on_cancel)
         try:
-            self.hotkey = system.Hotkey({"dictate": self.cfg["hotkey"], "prompt": self.cfg["prompt_hotkey"]}, *actions)
+            self.hotkey = system.Hotkey({"dictate": cfg["hotkey"], "prompt": cfg["prompt_hotkey"]}, *actions)
         except ValueError as err:
             log.error("%s; using the usual keys", err)
-            self.cfg.update(system.HOTKEYS)
-            self.hotkey = system.Hotkey({"dictate": self.cfg["hotkey"], "prompt": self.cfg["prompt_hotkey"]}, *actions)
-        self.card.reply.setPlaceholderText(f"Reply to {rush.NAME}, or hold {system.label(self.cfg['prompt_hotkey'])}")
-        self.keys = QTimer(self, interval=20, timeout=self.hotkey.poll)
-        self.waiter = QTimer(self, singleShot=True, interval=int(self.cfg["start_delay_seconds"] * 1000), timeout=self._start)
-        self.tray = None
+            cfg.update(system.HOTKEYS)
+            self.hotkey = system.Hotkey({"dictate": cfg["hotkey"], "prompt": cfg["prompt_hotkey"]}, *actions)
+        self.card.reply.setPlaceholderText(f"Reply to {rush.NAME}" + (
+            f", or hold {system.label(cfg['prompt_hotkey'])}" if cfg["prompt_hotkey"] else ""))
+        self._fill_menu()
+
+    def status(self):
+        """What is going on, for the menu and the control panel: (ready | wait | off | problem, words, more words)"""
+        if self.transcriber.downloading:
+            return ("wait", f"Downloading the speech model\u2026 {self.transcriber.progress():.0%}",
+                    "About 620 MB, only this once. You can close this window, but don't quit Voice Tools.")
+        if not self.transcriber.ready.is_set():
+            return "wait", "One moment\u2026", "Loading the speech model takes a few seconds."
+        if self.transcriber.model is None:
+            return "problem", "The speech model could not be loaded", "Check your internet connection, then try again."
+        if self.paused:
+            return "off", "Dictation is paused", "Your keys do nothing until you resume it."
+        if not system.allowed():
+            return "problem", "Not allowed to type yet", "See below for what to do."
+        return "ready", "Dictation is ready", f"Hold {system.label(self.cfg['hotkey'])} and speak."
+
+    def pause(self, on):
+        """Stops or starts looking at the keys."""
+        self.paused = on
+        if on:
+            self.on_cancel()
+            self.keys.stop()
+        else:
+            self.hotkey.blocked = True
+            self.keys.start()
+
+    def open_panel(self):
+        from desktop_panel import Panel
+        self.panel = self.panel or Panel(self)
+        self.panel.open()
 
     def ui(self, fn, *args, **kw):
         self.later.emit(lambda: fn(*args, **kw))
@@ -748,7 +1048,7 @@ class App(Answers, QObject):
 
     def _start(self):
         if self.transcriber.downloading:
-            self.popup.show_state("error", "Still downloading the speech model", 3)
+            self.popup.show_state("error", f"Still downloading the speech model: {self.transcriber.progress():.0%}", 3)
             return
         try:
             self.recorder.start()
@@ -761,32 +1061,54 @@ class App(Answers, QObject):
 
     def _listening(self):
         asking = self.mode == "prompt"
-        self.popup.show_state("listening", accent=Sword.VIOLET if asking else Sword.RED)
+        self.popup.show_state("listening", f"Ask {rush.NAME}: listening\u2026" if asking else "Listening\u2026",
+                              accent=Sword.VIOLET if asking else Sword.RED)
         if asking:
             threading.Thread(target=self.ollama.preload, daemon=True).start()
+
+    def _tidy_prompt(self, said):
+        """The words as a tidy prompt, and a problem to tell or None. Falls back to the words as said."""
+        self.ui(self.popup.show_state, "working", "Writing prompt\u2026")
+        try:
+            prompt = clean_prompt(self.ollama.rewrite(said, lambda n: None))
+        except Exception as err:
+            log.warning("AI prompt failed: %s", err)
+            return said, "AI model not available: typed as said"
+        if not prompt or len(prompt) > 3 * len(said) + 300:  # empty, or it answered instead
+            log.warning("AI rewrite looked wrong (%d -> %d chars)", len(said), len(prompt))
+            return said, "AI rewrite looked wrong: typed as said"
+        return prompt, None
 
     def _finish(self, mode):
         try:
             time.sleep(self.cfg["tail_seconds"])
             audio = self.recorder.stop()
-            self.ui(self.popup.show_state, "working")
+            if self.cfg["save_last_recording"]:
+                core.save_wav(os.path.join(DATA, "last-recording.wav"), audio)
+            self.ui(self.popup.show_state, "working",
+                    "Transcribing\u2026" if self.transcriber.ready.is_set() else "Loading the speech model\u2026")
             t = time.time()
             text = self.transcriber.transcribe(audio)
             log.info("%.1fs of audio -> %d characters in %.2fs", audio.size / SAMPLE_RATE, len(text), time.time() - t)
-            self.ui(self.popup.hide_popup)
             if not text:
+                self.ui(self.popup.show_state, "info", "Didn't catch that", 1.4)
                 return
+            problem = None
             if mode == "prompt" and self.cfg["prompt_action"] != "type":
+                self.ui(self.popup.hide_popup)
                 self.ui(self.ask, text)
                 return
             if mode == "prompt":
-                text = clean_prompt(self.ollama.rewrite(text, lambda n: None)) or text
+                text, problem = self._tidy_prompt(text)
+            self.ui(self.popup.hide_popup)
             if self.cfg["remove_final_period"] and text.endswith(".") and not text.endswith(".."):
                 text = text[:-1]
             if not system.allowed():
                 self.ui(self.popup.show_state, "error", "Allow Voice Tools in Accessibility", 4)
             elif not system.type_text(text + (" " if self.cfg["trailing_space"] else "")):
                 self.ui(self.popup.show_state, "error", "Let go of the keys to type", 2)
+            elif problem:
+                self.ui(self.popup.show_state, "error", problem, 3.5)
         except Exception:
             log.exception("dictation failed")
             self.ui(self.popup.show_state, "error", "Something went wrong (see log)", 3)
@@ -810,65 +1132,96 @@ class App(Answers, QObject):
     # ----- menu
 
     def set_option(self, key, value):
-        self.cfg[key] = value
         try:
-            with open(CONFIG, encoding="utf-8") as f:
-                saved = json.load(f)
-        except (OSError, ValueError):
-            saved = {}
-        with open(CONFIG, "w", encoding="utf-8") as f:
-            json.dump({**saved, key: value}, f, indent=2)
+            self.save({key: value})
+        except OSError as err:  # e.g. the disk is full
+            log.error("could not save %s: %s", key, err)
+            self._fill_menu()  # shows what is still in use
 
     def build_menu(self):
         self.tray = QSystemTrayIcon(QIcon(os.path.join(HERE, "assets", "icon.png")), self)
         menu = self.menu = QMenu()
-        self.state = menu.addAction("Starting\u2026")
-        self.state.setEnabled(False)
-        for words, key in ((f"Dictate: hold {system.label(self.cfg['hotkey'])}", None),
-                           (f"Ask {rush.NAME}: hold {system.label(self.cfg['prompt_hotkey'])}", None)):
-            menu.addAction(words).setEnabled(False)
+        self.state, self.dictate_key, self.ask_key = (menu.addAction("Starting\u2026") for _ in range(3))
+        for line in (self.state, self.dictate_key, self.ask_key):
+            line.setEnabled(False)
         menu.addSeparator()
+        menu.addAction("Control panel\u2026", self.open_panel)
+        menu.addSeparator()
+        self.switches = {}
 
         def switch(words, on, do):
             action = QAction(words, menu, checkable=True, checked=on)
-            action.toggled.connect(do)
+            action.triggered.connect(do)
             menu.addAction(action)
+            return action
 
-        switch("Sounds", bool(self.cfg["sound_volume"]), lambda on: self.set_option("sound_volume", 0.9 if on else 0))
-        switch("Wave of light", self.cfg["screen_wave"], lambda on: self.set_option("screen_wave", on))
-        switch("Pictures from the internet", self.cfg["web_pictures"], lambda on: self.set_option("web_pictures", on))
+        for key, words in (("sound_volume", "Sounds"), ("screen_wave", "Wave of light"),
+                           ("web_pictures", "Pictures from the internet")):
+            self.switches[key] = switch(words, bool(self.cfg[key]), lambda on, key=key: self.set_option(
+                key, (0.9 if on else 0) if key == "sound_volume" else on))
         if getattr(sys, "frozen", False):
-            switch("Start when I log in", system.starts_at_login(), system.start_at_login)
+            self.login = switch("Start when I log in", system.starts_at_login(), system.start_at_login)
+            menu.aboutToShow.connect(lambda: self.login.setChecked(system.starts_at_login()))
         menu.addSeparator()
         menu.addAction("All settings (restart to apply)", lambda: system.open_file(CONFIG))
         menu.addAction("Log", lambda: system.open_file(os.path.join(DATA, "voice-tools.log")))
         menu.addAction("Quit", QApplication.quit)
+        self._fill_menu()
         self.tray.setContextMenu(menu)
         self.tray.setToolTip("Voice Tools")
+        self.tray.messageClicked.connect(self.open_panel)
+        if not system.MAC:  # there a click opens the menu
+            self.tray.activated.connect(lambda why: why == QSystemTrayIcon.ActivationReason.Trigger and self.open_panel())
         self.tray.show()
 
-    def _load(self):
-        self.transcriber.load()
-        self.ui(self._loaded)
+    def _fill_menu(self):
+        if self.tray:
+            self.dictate_key.setText(f"Dictate: hold {system.label(self.cfg['hotkey'])}")
+            self.ask_key.setText(f"Ask {rush.NAME}: hold {system.label(self.cfg['prompt_hotkey'])}")
+            self.ask_key.setVisible(bool(self.cfg["prompt_hotkey"]))
+            for key, action in self.switches.items():
+                action.setChecked(bool(self.cfg[key]))
 
-    def _loaded(self):
-        good = self.transcriber.model is not None
-        self.state.setText("Ready" if good else "The speech model could not be loaded")
-        self.tray.showMessage("Voice Tools", f"Ready: hold {system.label(self.cfg['hotkey'])} and speak." if good else
+    def load_model(self):
+        """Loads the speech model in the background, and downloads it first if it isn't there."""
+        self.transcriber = Transcriber(self.cfg)
+        self.told = False
+
+        def load(transcriber):
+            transcriber.load()
+            self.ui(self._loaded, transcriber)
+        threading.Thread(target=load, args=(self.transcriber,), daemon=True).start()
+
+    def _loaded(self, transcriber):
+        if transcriber is not self.transcriber:  # another one was chosen in the meantime
+            return
+        self.tray.showMessage("Voice Tools", f"Ready: hold {system.label(self.cfg['hotkey'])} and speak."
+                              if transcriber.model is not None else
                               "The speech model could not be loaded. Check your internet connection and start again.")
 
-    def _progress(self):
-        if self.transcriber.downloading and self.state.text() == "Starting\u2026":
-            self.state.setText("Downloading the speech model\u2026")
+    def _look_around(self):
+        """Every second."""
+        self.state.setText(self.status()[1])
+        if self.transcriber.downloading and not self.told:
+            self.told = True
             self.tray.showMessage("Voice Tools", "Downloading the speech model (about 620 MB). This happens only once.")
+        if os.path.exists(SHOW):
+            os.remove(SHOW)
+            self.open_panel()
 
     def run(self):
         self.build_menu()
         system.allowed(ask=True)
-        threading.Thread(target=self._load, daemon=True).start()
-        self.watch = QTimer(self, interval=1000, timeout=self._progress)
+        self.load_model()
+        self.watch = QTimer(self, interval=1000, timeout=self._look_around)
         self.watch.start()
         self.keys.start()
+        QTimer.singleShot(0, self._started)
+
+    def _started(self):
+        self.reopened = system.on_reopen(self.open_panel)
+        if self.first_start:
+            self.open_panel()
 
 
 def check():
@@ -879,7 +1232,14 @@ def check():
     assert not app.popup.grab().isNull()
     app.card.finish(app.card.begin("Does it work?"), "**Yes**", 1)
     assert not app.card.grab().isNull()
-    print("keys held:", sorted(system.held()), "| allowed to type:", system.allowed())
+    app.reopened = system.on_reopen(app.open_panel)
+    app.open_panel()
+    end = time.time() + 1
+    while time.time() < end:
+        QApplication.processEvents()
+    assert app.panel.isVisible() and not app.panel.grab().isNull()
+    app.panel.close()
+    print("keys held:", sorted(system.held()), "| allowed to type:", system.allowed(), "| to listen:", system.microphone())
     import faster_whisper.vad  # noqa: F401
     import onnx_asr  # noqa: F401
     import sounddevice
@@ -904,6 +1264,8 @@ def main():
     qt = QApplication(sys.argv)
     qt.setQuitOnLastWindowClosed(False)
     qt.setApplicationName("Voice Tools")
+    qt.setWindowIcon(QIcon(os.path.join(HERE, "assets", "icon.png")))
+    qt.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # like everything it draws
     QFontDatabase.addApplicationFont(os.path.join(HERE, "assets", "fonts", "PirataOne-Regular.ttf"))
     if "--check" in sys.argv:
         try:
@@ -917,9 +1279,14 @@ def main():
             return 1
     handler = logging.handlers.RotatingFileHandler(os.path.join(DATA, "voice-tools.log"), maxBytes=300_000, backupCount=1)
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("httpx", "httpx2", "huggingface_hub", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     lock = QLockFile(os.path.join(DATA, "voice-tools.lock"))
-    if not lock.tryLock(100):
-        return 0  # already running
+    if not lock.tryLock(100):  # already running: that one shows its control panel
+        open(SHOW, "w").close()
+        return 0
+    if os.path.exists(SHOW):
+        os.remove(SHOW)
     app = App()
     app.run()
     return qt.exec()
