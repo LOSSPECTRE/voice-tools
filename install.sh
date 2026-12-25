@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Voice Tools on Ubuntu 24.04 (GNOME). Run it in this folder; don't put sudo in front:
+# Installs Ragnarok OS on Ubuntu 24.04 (GNOME). Run it in this folder; don't put sudo in front:
 #     ./install.sh
 # It asks for your password if something from Ubuntu is missing, and to let dictation read the hotkey.
 # --no-start: install only. Running it again repairs or updates the installation.
@@ -35,10 +35,10 @@ entry() { # file, name, comment, program, icon, further lines
     printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec="%s/venv/bin/python" "%s/%s"\nIcon=%s\nTerminal=false\nCategories=Utility;\n%s' \
         "$2" "$3" "$DIR" "$DIR" "$4" "$5" "${6:-}" > "$1"
 }
-entry ~/.local/share/applications/voice-tools-panel.desktop "Voice Tools" "Control panel for dictation and the voice AI" \
+entry ~/.local/share/applications/voice-tools-panel.desktop "Ragnarok OS" "Control panel for dictation and the voice AI" \
     panel.py "$DIR/assets/icon.png" $'StartupWMClass=voice-tools-panel\n'
-entry ~/.local/share/applications/voice-dictation.desktop "Voice Dictation" "Hold Right Ctrl and speak" dictate.py audio-input-microphone
-entry ~/.config/autostart/voice-dictation.desktop "Voice Dictation" "Hold Right Ctrl and speak" dictate.py audio-input-microphone \
+entry ~/.local/share/applications/voice-dictation.desktop "Ragnarok OS Dictation" "Hold Right Ctrl and speak" dictate.py "$DIR/assets/icon.png"
+entry ~/.config/autostart/voice-dictation.desktop "Ragnarok OS Dictation" "Hold Right Ctrl and speak" dictate.py "$DIR/assets/icon.png" \
     $'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\n'
 
 echo "4/4  Letting dictation read the hotkey and type"

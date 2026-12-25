@@ -409,7 +409,7 @@ class Panel(QWidget):
         self.app = app
         self.setObjectName("panel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setWindowTitle("Voice Tools")
+        self.setWindowTitle("Ragnarok OS")
         self.setMinimumSize(820, 520)
         self.resize(920, 690)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -669,7 +669,7 @@ class Panel(QWidget):
             page.addWidget(self.banner)
         except Exception as err:  # e.g. the pictures are missing
             core.log.warning("no sword in the panel: %s", err)
-        name = self._label("Voice Tools", "name")
+        name = self._label("Ragnarok OS", "name")
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         page.addWidget(name)
 
@@ -832,7 +832,7 @@ class Panel(QWidget):
             self._show_all()
             self._changed()
         elif time.time() > c["until"]:
-            self._refuse("No key arrived. " + ("Voice Tools needs its permission from macOS first: see Overview."
+            self._refuse("No key arrived. " + ("Ragnarok OS needs its permission from macOS first: see Overview."
                                                if not system.allowed() else "Hold the keys, then let go."))
 
     def keyPressEvent(self, event):
@@ -937,10 +937,10 @@ class Panel(QWidget):
             self.missing = None if may_type and may_hear is not False else "Microphone" if may_type else "Accessibility"
             self.allow_btn.setVisible(bool(self.missing))
             self.allowed.setText(
-                "Switch on Voice Tools under Accessibility, so it can see your keys and type. If it is on already, "
+                "Switch on Ragnarok OS under Accessibility, so it can see your keys and type. If it is on already, "
                 "remove it there with the minus button and add it again: macOS asks for that after an update."
                 if self.missing == "Accessibility" else
-                "Switch on Voice Tools under Microphone, or it only hears silence." if self.missing else
+                "Switch on Ragnarok OS under Microphone, or it only hears silence." if self.missing else
                 "Keys and typing are allowed. It asks for the microphone the first time you dictate." if may_hear is None else
                 "Keys, typing and the microphone are allowed.")
         if self.pages.currentIndex() == self.PAGES.index("Activity"):

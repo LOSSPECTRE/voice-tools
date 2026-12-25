@@ -1,4 +1,6 @@
-# Voice tools (offline, free)
+# Ragnarok OS (offline, free)
+
+Voice typing and a voice AI. It was called Voice Tools before; this folder and the web address keep that name.
 
 Everything lives in this folder: `~/Rays codes/voice-tools`. Don't move or
 rename it on its own: the login startup entry and the `dictation` / `say`
@@ -9,13 +11,14 @@ commands point here (see "If you move this folder" at the end).
 | System | How |
 |---|---|
 | **Ubuntu 24.04 (GNOME)** | Download or clone this project, open a terminal in its folder and run `./install.sh` |
-| **Windows 10/11** (beta) | Run `VoiceTools-Windows.exe` from the [latest release](https://github.com/LOSSPECTRE/voice-tools/releases/latest) |
-| **macOS 14+, Apple chip** (beta) | Open `VoiceTools-macOS.dmg` from the same page and drag the app to Applications |
-| **macOS 13.4+, Intel chip** | The same with `VoiceTools-macOS-Intel.dmg`. Rush answers more slowly there |
+| **Windows 10/11** (beta) | Run `RagnarokOS-Windows.exe` from the [latest release](https://github.com/LOSSPECTRE/voice-tools/releases/latest) |
+| **macOS 14+, Apple chip** (beta) | Open `RagnarokOS-macOS.dmg` from the same page and drag the app to Applications |
+| **macOS 13.4+, Intel chip** | The same with `RagnarokOS-macOS-Intel.dmg`. Rush answers more slowly there |
 
 The first start downloads the speech model (about 620 MB). For the AI, install [Ollama](https://ollama.com) and
 run `ollama pull gemma4:e2b-it-qat`.
 
+If you had Voice Tools on a Mac, quit it and delete it from Applications: your settings are kept.
 On Windows and macOS the app sits beside the clock or in the menu bar. **Control panel…** in its menu, or opening the app
 again, shows the same [control panel](#control-panel) as on Ubuntu; what you save there is used at once. Windows uses the
 same keys as Ubuntu. On a Mac, hold **Right Option** to dictate and **Right Command + Right Option** to ask Rush.
@@ -35,11 +38,11 @@ Only `say` is not included (a Mac has its own). The rest of this page is about U
 - The laptop's Fn key cannot be used: it never reaches Linux.
 - It starts by itself when you log in. To control it from a terminal:
   `dictation start`, `dictation stop`, `dictation restart`, `dictation status`, `dictation log`.
-- It also appears in the app menu as **Voice Dictation**.
+- It also appears in the app menu as **Ragnarok OS Dictation**.
 
 ## Control panel
 
-Open **Voice Tools** from the app menu, or run `dictation panel`. There you can start and
+Open **Ragnarok OS** from the app menu, or run `dictation panel`. There you can start and
 stop dictation, choose the look, sounds, keys and AI model, and try it all out before saving.
 It changes `config.json` for you and restarts dictation to apply the changes.
 

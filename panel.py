@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control panel for the voice tools: start and stop dictation and change its settings.
+"""Control panel of Ragnarok OS: start and stop dictation and change its settings.
 
     dictation panel
 
@@ -195,8 +195,8 @@ def set_start_at_login(on):
         with open(AUTOSTART) as f:
             lines = [x for x in f.read().splitlines() if not x.startswith("X-GNOME-Autostart-enabled=")]
     except OSError:
-        lines = ["[Desktop Entry]", "Type=Application", "Name=Voice Dictation",
-                 f'Exec="{HERE}/venv/bin/python" "{HERE}/dictate.py"', "Icon=audio-input-microphone",
+        lines = ["[Desktop Entry]", "Type=Application", "Name=Ragnarok OS Dictation",
+                 f'Exec="{HERE}/venv/bin/python" "{HERE}/dictate.py"', f"Icon={HERE}/assets/icon.png",
                  "Terminal=false", "X-GNOME-Autostart-Delay=3"]
     lines.append("X-GNOME-Autostart-enabled=" + ("true" if on else "false"))
     os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
@@ -216,7 +216,7 @@ class PretendVoice:
 
 class Panel(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Voice Tools")
+        super().__init__(application=app, title="Ragnarok OS")
         self.set_name("panel")
         self.set_default_size(900, 680)
         self.set_icon_from_file(os.path.join(HERE, "assets", "icon.png"))
@@ -224,7 +224,7 @@ class Panel(Gtk.ApplicationWindow):
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(self.get_screen(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
-        bar = Gtk.HeaderBar(title="Voice Tools")
+        bar = Gtk.HeaderBar(title="Ragnarok OS")
         bar.set_show_close_button(True)
         self.set_titlebar(bar)
 
@@ -445,7 +445,7 @@ class Panel(Gtk.ApplicationWindow):
             banner.set_size_request(-1, 150)
             banner.connect("draw", self._draw_banner)
             page.pack_start(banner, False, False, 0)
-        name = self._label("Voice Tools", "name")
+        name = self._label("Ragnarok OS", "name")
         name.set_halign(Gtk.Align.CENTER)
         page.pack_start(name, False, False, 0)
 

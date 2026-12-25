@@ -1,4 +1,4 @@
-"""The parts every version of Voice Tools shares: settings, speech recognition, the AI and its chat.
+"""The parts every version of Ragnarok OS shares: settings, speech recognition, the AI and its chat.
 
 dictate.py (Ubuntu, GTK) and desktop.py (macOS and Windows, Qt) are built on this. Nothing here draws,
 or touches the keyboard, the microphone or a window.

@@ -371,6 +371,15 @@ def start_at_login(on):
                 winreg.DeleteValue(key, "VoiceTools")
 
 
+def refresh_start_at_login():
+    """The app may have been moved or renamed (it was Voice Tools before 1.4): start this one from now on."""
+    try:
+        if starts_at_login():
+            start_at_login(True)
+    except OSError:
+        pass  # it can be switched on again in the control panel
+
+
 def open_file(path):
     if WINDOWS:
         os.startfile(path)

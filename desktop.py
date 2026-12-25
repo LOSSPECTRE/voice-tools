@@ -1,4 +1,4 @@
-"""Voice Tools for macOS and Windows: the same dictation, sword, answer box and Rush as on Ubuntu.
+"""Ragnarok OS for macOS and Windows: the same dictation, sword, answer box and Rush as on Ubuntu.
 
 It lives in the menu bar (macOS) or the notification area (Windows). The shared parts are in core.py
 (speech, AI, chat) and swordart.py (drawing); system.py holds what differs between the two systems, and
@@ -1003,7 +1003,7 @@ class App(Answers, QObject):
         """What is going on, for the menu and the control panel: (ready | wait | off | problem, words, more words)"""
         if self.transcriber.downloading:
             return ("wait", f"Downloading the speech model\u2026 {self.transcriber.progress():.0%}",
-                    "About 620 MB, only this once. You can close this window, but don't quit Voice Tools.")
+                    "About 620 MB, only this once. You can close this window, but don't quit Ragnarok OS.")
         if not self.transcriber.ready.is_set():
             return "wait", "One moment\u2026", "Loading the speech model takes a few seconds."
         if self.transcriber.model is None:
@@ -1133,7 +1133,7 @@ class App(Answers, QObject):
             if self.cfg["remove_final_period"] and text.endswith(".") and not text.endswith(".."):
                 text = text[:-1]
             if not system.allowed():
-                self.ui(self.popup.show_state, "error", "Allow Voice Tools in Accessibility", 4)
+                self.ui(self.popup.show_state, "error", "Allow Ragnarok OS in Accessibility", 4)
             elif not system.type_text(text + (" " if self.cfg["trailing_space"] else "")):
                 self.ui(self.popup.show_state, "error", "Let go of the keys to type", 2)
             elif problem:
@@ -1168,7 +1168,7 @@ class App(Answers, QObject):
             self._fill_menu()  # shows what is still in use
 
     def build_menu(self):
-        self.tray = QSystemTrayIcon(QIcon(os.path.join(HERE, "assets", "icon.png")), self)
+        self.tray = QSystemTrayIcon(QIcon(os.path.join(HERE, "assets", "icon-small.png")), self)
         menu = self.menu = QMenu()
         self.state, self.dictate_key, self.ask_key = (menu.addAction("Starting\u2026") for _ in range(3))
         for line in (self.state, self.dictate_key, self.ask_key):
@@ -1197,7 +1197,7 @@ class App(Answers, QObject):
         menu.addAction("Quit", QApplication.quit)
         self._fill_menu()
         self.tray.setContextMenu(menu)
-        self.tray.setToolTip("Voice Tools")
+        self.tray.setToolTip("Ragnarok OS")
         self.tray.messageClicked.connect(self.open_panel)
         if not system.MAC:  # there a click opens the menu
             self.tray.activated.connect(lambda why: why == QSystemTrayIcon.ActivationReason.Trigger and self.open_panel())
@@ -1224,7 +1224,7 @@ class App(Answers, QObject):
     def _loaded(self, transcriber):
         if transcriber is not self.transcriber:  # another one was chosen in the meantime
             return
-        self.tray.showMessage("Voice Tools", f"Ready: hold {system.label(self.cfg['hotkey'])} and speak."
+        self.tray.showMessage("Ragnarok OS", f"Ready: hold {system.label(self.cfg['hotkey'])} and speak."
                               if transcriber.model is not None else
                               "The speech model could not be loaded. Check your internet connection and start again.")
 
@@ -1233,7 +1233,7 @@ class App(Answers, QObject):
         self.state.setText(self.status()[1])
         if self.transcriber.downloading and not self.told:
             self.told = True
-            self.tray.showMessage("Voice Tools", "Downloading the speech model (about 620 MB). This happens only once.")
+            self.tray.showMessage("Ragnarok OS", "Downloading the speech model (about 620 MB). This happens only once.")
         if os.path.exists(SHOW):
             os.remove(SHOW)
             self.open_panel()
@@ -1292,8 +1292,10 @@ def check():
 def main():
     qt = QApplication(sys.argv)
     qt.setQuitOnLastWindowClosed(False)
-    qt.setApplicationName("Voice Tools")
-    qt.setWindowIcon(QIcon(os.path.join(HERE, "assets", "icon.png")))
+    qt.setApplicationName("Ragnarok OS")
+    icon = QIcon(os.path.join(HERE, "assets", "icon-small.png"))
+    icon.addFile(os.path.join(HERE, "assets", "icon.png"))
+    qt.setWindowIcon(icon)
     qt.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # like everything it draws
     QFontDatabase.addApplicationFont(os.path.join(HERE, "assets", "fonts", "PirataOne-Regular.ttf"))
     if "--check" in sys.argv:
@@ -1316,6 +1318,8 @@ def main():
         return 0
     if os.path.exists(SHOW):
         os.remove(SHOW)
+    if getattr(sys, "frozen", False):
+        system.refresh_start_at_login()
     app = App()
     app.run()
     return qt.exec()

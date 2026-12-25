@@ -1,6 +1,9 @@
-# Voice tools
+# Ragnarok OS
 
-Offline, free voice tools for this laptop. What they do and how to use them is in the
+The user renamed it from Voice Tools (December 2026): people must see only the new name. Names nobody sees stay, so that
+settings, permissions and links survive: the repository and website address, the `VoiceTools` data folders, the bundle identifier, `voice-tools.log`.
+
+Offline, free voice typing and voice AI for this laptop. What they do and how to use them is in the
 README, imported here:
 
 @README.md
@@ -33,6 +36,7 @@ README, imported here:
   `tests/test_desktop.py [OUTDIR]` and `tests/test_desktop_panel.py [OUTDIR]` run it here with stand-ins (they need
   `requirements-desktop.txt` in a separate environment).
   `packaging/` and `.github/workflows/release.yml` build the downloads; a tag like `v1.0.0` publishes them.
+- **Logo:** `assets/logo.png` (the user's picture); `assets/make_icon.py` makes every icon and the website's logo from it.
 - **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.
 - **Inside `dictate.py` and the shared files:**
   - `Recorder`: pw-record.

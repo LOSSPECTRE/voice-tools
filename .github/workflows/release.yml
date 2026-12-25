@@ -63,17 +63,17 @@ jobs:
       - name: Check the packaged app, then make the disk image
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          python packaging/oldest_macos.py "dist/Voice Tools.app" ${{ matrix.oldest }} 2>&1 | tee -a log.txt || late=1
+          python packaging/oldest_macos.py "dist/Ragnarok OS.app" ${{ matrix.oldest }} 2>&1 | tee -a log.txt || late=1
           say -o speech.wav --data-format=LEI16@16000 "The quick brown fox jumps over the lazy dog."
-          "dist/Voice Tools.app/Contents/MacOS/VoiceTools" --check "$PWD/speech.wav" 2>&1 | tee -a log.txt
+          "dist/Ragnarok OS.app/Contents/MacOS/RagnarokOS" --check "$PWD/speech.wav" 2>&1 | tee -a log.txt
           [ -z "${late:-}" ]
-          mkdir dmg && cp -R "dist/Voice Tools.app" dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname "Voice Tools" -srcfolder dmg -format UDZO dist/VoiceTools-${{ matrix.name }}.dmg
+          mkdir dmg && cp -R "dist/Ragnarok OS.app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Ragnarok OS" -srcfolder dmg -format UDZO dist/RagnarokOS-${{ matrix.name }}.dmg
       - name: Check the packaged app, then make the installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process dist\VoiceTools\VoiceTools.exe --check -Wait -PassThru
+          $p = Start-Process dist\RagnarokOS\RagnarokOS.exe --check -Wait -PassThru
           if ($p.ExitCode) { Copy-Item "$env:LOCALAPPDATA\VoiceTools\check-failed.txt" log.txt; exit 1 }
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows.iss *> log.txt
@@ -90,19 +90,19 @@ jobs:
           name: ${{ matrix.name }}
           if-no-files-found: error
           path: |
-            dist/VoiceTools-macOS*.dmg
-            dist/VoiceTools-Windows.exe
+            dist/RagnarokOS-macOS*.dmg
+            dist/RagnarokOS-Windows.exe
 
   ubuntu:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: bash -n install.sh && ./install.sh --no-start
-      - run: git archive --format=tar.gz --prefix=voice-tools/ -o VoiceTools-Ubuntu.tar.gz HEAD
+      - run: git archive --format=tar.gz --prefix=voice-tools/ -o RagnarokOS-Ubuntu.tar.gz HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: Ubuntu
-          path: VoiceTools-Ubuntu.tar.gz
+          path: RagnarokOS-Ubuntu.tar.gz
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -114,6 +114,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" VoiceTools-* --repo "$GITHUB_REPOSITORY" --title "Voice Tools $GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" RagnarokOS-* --repo "$GITHUB_REPOSITORY" --title "Ragnarok OS $GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
