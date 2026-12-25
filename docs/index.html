@@ -28,6 +28,11 @@ h2 { font-size: clamp(2.1rem, 4.2vw, 3.1rem); }
 h3 { font-size: 1.9rem; }
 a { color: var(--violet); text-underline-offset: .2em; }
 a:hover { color: #C9B8FF; }
+.command { display: flex; width: fit-content; max-width: 100%; margin-block: .7rem; border: 1px solid var(--line); background: var(--sunk); }
+.command code { padding: .6rem .9rem; color: var(--text); align-self: center; }
+.command button { flex: none; min-width: 5.5rem; padding: .6rem 1rem; border: 0; border-left: 1px solid var(--line); background: none; color: var(--violet); font: inherit; font-weight: 700; cursor: pointer; }
+.command button:hover { background: var(--violet-deep); color: #fff; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
 code { font: .86em ui-monospace, "Ubuntu Mono", Consolas, monospace; background: var(--sunk); padding: .15em .4em; overflow-wrap: anywhere; }
 section, header, footer { padding-inline: var(--edge); }
@@ -181,7 +186,7 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
 <section class="facts">
   <h2>Before you install</h2>
   <dl>
-    <div><dt>To ask Rush, add Ollama</dt><dd>Install the free <a href="https://ollama.com">Ollama</a>, then run <code>ollama pull gemma4:e2b-it-qat</code> once. The AI needs about 4 GB of free memory. Dictation works without it.</dd></div>
+    <div><dt>To ask Rush, add Ollama</dt><dd>Install the free <a href="https://ollama.com">Ollama</a>, then paste this into a terminal and press Enter. You only do it once.<span class="command"><code id="pull">ollama pull gemma4:e2b-it-qat</code><button type="button" id="copy" aria-label="Copy the command">Copy</button></span><span id="copied" class="unseen" role="status"></span>The AI needs about 4 GB of free memory. Dictation works without it.</dd></div>
     <div><dt>What leaves your computer</dt><dd>Your voice, your dictation and your chats stay on it and aren’t saved. If you switch pictures on, only the name of what you want to see is sent to Wikipedia or Openverse.</dd></div>
     <div><dt>Dictation is in English</dt><dd>That is what the most accurate model understands. You can choose Whisper in the settings for other languages.</dd></div>
     <div><dt>Rush can be wrong</dt><dd>It’s a small AI that fits on a laptop. Check facts that matter.</dd></div>
@@ -344,6 +349,18 @@ const main = os === "mac" ? "AltRight" : "ControlRight", second = os === "mac" ?
 addEventListener("keydown", e => { down.add(e.code); if (!e.repeat && down.has(main)) press(down.has(second)); });
 addEventListener("keyup", e => { down.delete(e.code); if (e.code === main || e.code === second) { if (hue === "violet" || e.code === main) release(); } });
 addEventListener("blur", () => down.clear());
+
+// Copy the command; if the browser refuses, select it so that Ctrl+C works
+let copyTimer;
+$("copy").addEventListener("click", async () => {
+  let said = "Copied";
+  try { await navigator.clipboard.writeText($("pull").textContent); }
+  catch { getSelection().selectAllChildren($("pull")); said = "Selected"; }
+  $("copy").textContent = said;
+  $("copied").textContent = said === "Copied" ? "Command copied" : "Command selected, copy it with your keyboard";
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { $("copy").textContent = "Copy"; $("copied").textContent = ""; }, 2000);
+});
 
 if (calm) draw(0); else {
   requestAnimationFrame(frame);
