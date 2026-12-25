@@ -190,7 +190,7 @@ def choosing_keys():
     ask.click(); QTest.keyClick(p, Qt.Key.Key_Escape)
     ok("Esc stops choosing", p.capture is None and app.keys.isActive())
     p._undo(); pump(0.1)
-    real, down = system._down, set(); system._down = lambda code: code in down
+    real, down = system._down, set(); system._down = lambda code: code in [{**system.CODES, **system.PLAIN}[name] for name in down]
     p.close(); down |= {"leftctrl", "rightalt"}; pump(0.1); down.add("p"); pump(1, p.isVisible)
     ok("Ctrl+Alt+P opens the panel", p.isVisible())
     p.close(); down |= {"leftshift"}; down.discard("p"); pump(0.1); down.add("p"); pump(0.2)
@@ -310,4 +310,7 @@ qt = QApplication([])
 QFontDatabase.addApplicationFont(os.path.join(core.HERE, "assets", "fonts", "PirataOne-Regular.ttf"))
 {part.__name__: part for part in PARTS}[os.environ["PART"]]()
 sys.stdout.flush()
+if sys.platform == "win32":  # there even os._exit() lets the libraries say goodbye, and Qt sometimes crashes doing so
+    import ctypes
+    ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), int(bool(bad)))
 os._exit(bool(bad))  # at once: the threads of the stand-ins need no goodbye

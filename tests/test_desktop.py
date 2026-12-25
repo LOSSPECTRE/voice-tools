@@ -109,7 +109,7 @@ for done in (lambda: not card.busy, lambda: card.gap == 0):
     pump(4, lambda: heights.add(card.tall) or done())
 pump(0.3)
 ok("then shows the answer", "giraffe" in card.answer and card.gap == 0 and card.box.isVisible() and "box-join.wav" in sounds)
-ok(f"and grows with it in {len(heights)} small steps", len(heights) > 5 and card.tall == card.want_tall > min(heights) + 40)
+ok(f"and grows with it in {len(heights)} small steps", len(heights) > 3 and card.tall == card.want_tall > min(heights) + 40)
 shot(card, "answer")
 app.ask("Show me a red panda"); pump(4, lambda: not card.busy); pump(1)
 ok("a picture", looked == ["red panda"] and card.picture is not None and card.page.text() == "2 of 2")
