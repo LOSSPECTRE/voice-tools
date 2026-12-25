@@ -1,7 +1,7 @@
 """Control panel: settings are read, changed, saved and undone correctly. Uses temporary copies,
 so the real config.json, startup entry and running program are left alone.
 
-    venv/bin/python tests/test_panel.py [OUTDIR for pictures of the pages]
+    venv/bin/python tests/test_panel.py [OUTDIR for pictures of the pages [THEME]]
 """
 import json
 import os
@@ -73,6 +73,8 @@ ok("shows that it runs", "ready" in w.state.get_text() and w.stop_btn.get_visibl
 ok("lists the AI models", len(w.model_box.get_model()) == 2 and "ready" in w.ai_state.get_text())
 
 if len(sys.argv) > 1:
+    if len(sys.argv) > 2:
+        w._set("theme", sys.argv[2])
     for i in range(6):
         row = w.side.get_row_at_index(i)
         w.side.select_row(row)
@@ -90,6 +92,7 @@ if len(sys.argv) > 1:
         pump(0.15)
         w.disconnect(handler)
 
+w._undo()
 w._set("sound_volume", 0.3)
 w._set("listening_style", "pill")
 pump(0.4)
@@ -151,6 +154,30 @@ w._preview_listening()
 w._preview_answer()
 pump(6)
 ok("previews", w.card.answer.startswith("Just like this") and not w.card.busy and not w.popup.get_visible())
+escape = SimpleNamespace(type=Gdk.EventType.KEY_PRESS, keyval=Gdk.KEY_Escape, hardware_keycode=9)
+ok("Esc closes the preview", w._on_key(None, escape) and w.card.closing and not w._on_key(None, escape))
+
+
+def colour():
+    return w.side.get_style_context().get_background_color(Gtk.StateFlags.NORMAL).to_string()
+
+
+w._set("theme", "classic")
+before = colour()
+for theme in panel.themes.THEMES.values():
+    w._set("theme", theme.key)
+    pump(0.1)
+    ok(f"theme {theme.key}: panel, sounds and Rush follow", w.theme.key == theme.key and w.theme.rush == theme.rush and w.art and os.path.exists(
+           os.path.join(d.HERE, "assets", "sword-red.png" if theme.item == "sword" else theme.item + ".png"))
+       and (theme.key == "classic") == (colour() == before)
+       and all((os.sep + theme.key + os.sep in w.theme.sound(n)) != (theme.key == "classic")
+               for n in ("sword-join", "sword-part", "box-join")))
+ok("each theme has an item of its own", len({t.item for t in panel.themes.THEMES.values()}) == len(panel.themes.THEMES))
+w._set("rush_colour", "pink")
+ok("Rush can have his own colour", w.theme.rush == "pink")
+w._undo()
+pump(0.1)
+ok("undo brings the old theme back", w.theme.key == "classic" and w.theme.rush == "violet" and colour() == before)
 w._preview_answer()
 pump(2.5)
 w.destroy()  # in the middle of a preview

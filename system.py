@@ -39,6 +39,7 @@ if MAC:
 
     CODES = {"leftctrl": 59, "rightctrl": 62, "leftalt": 58, "rightalt": 61, "leftcmd": 55, "rightcmd": 54,
              "leftshift": 56, "rightshift": 60, "fn": 63}
+    ESCAPE = 53
     OTHERS = [c for c in range(127) if c not in CODES.values() and c != 57]  # 57: Caps Lock
 
     # Which side a modifier is on: IOLLEvent.h, NX_DEVICE...KEYMASK (Fn has only one)
@@ -139,6 +140,7 @@ elif WINDOWS:
     user32.GetAsyncKeyState.restype = ctypes.c_short
     CODES = {"leftctrl": 0xA2, "rightctrl": 0xA3, "leftalt": 0xA4, "rightalt": 0xA5, "leftcmd": 0x5B, "rightcmd": 0x5C,
              "leftshift": 0xA0, "rightshift": 0xA1}
+    ESCAPE = 0x1B
     # Not the mouse buttons (1-6), not the keys that mean "either Ctrl", and not typed text (0xE7)
     OTHERS = [c for c in range(8, 255) if c not in CODES.values() and c not in (0x10, 0x11, 0x12, 0xE7)]
 
@@ -175,6 +177,7 @@ elif WINDOWS:
 
 else:
     CODES, OTHERS, pretend, typed = {k: k for k in LABELS}, ["other"], set(), []
+    ESCAPE = "esc"
 
     def _down(code):
         return code in pretend
@@ -201,6 +204,11 @@ if not MAC:
 
     def on_reopen(do):
         return None
+
+
+def escape_down():
+    """Is Esc held, in whatever window?"""
+    return bool(_down(ESCAPE))
 
 
 def held():

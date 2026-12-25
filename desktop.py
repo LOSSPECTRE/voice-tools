@@ -34,6 +34,7 @@ import pictures
 import rush
 import system
 from core import DATA, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber, clean_prompt, log
+import themes
 from qtdraw import paint_cairo, sword_art
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease
 
@@ -120,9 +121,9 @@ class Wave(WaveArt, QWidget):
         self.t0 = 0.0
         self.timer = QTimer(self, interval=16, timeout=self._tick)
 
-    def start(self, x, y, colour):
+    def start(self, x, y, colour, style):
         area = QGuiApplication.primaryScreen().geometry()
-        self.spread(x - area.x(), y - area.y(), area.width(), area.height(), colour)
+        self.spread(x - area.x(), y - area.y(), area.width(), area.height(), colour, style)
         self.t0 = time.time()
         self.setGeometry(area)
         self.show()
@@ -153,7 +154,7 @@ class Effects:
     def play(self, name):
         volume = min(1.0, max(0.0, float(self.cfg["sound_volume"] or 0)))
         if volume:
-            system.play(os.path.join(HERE, "assets", "sounds", name + ".wav"), volume)
+            system.play(themes.of(self.cfg).sound(name), volume)
 
     def stop(self):
         system.quiet()
@@ -161,16 +162,17 @@ class Effects:
     def wave(self, x, y, colour):
         if self.cfg["screen_wave"]:
             self.window = self.window or Wave()
-            self.window.start(x, y, colour)
+            self.window.start(x, y, colour, themes.of(self.cfg).style)
 
 
 class Sword(SwordArt, QWidget):
     RED, VIOLET = "red", "violet"
 
-    def __init__(self, recorder, effects):
+    def __init__(self, recorder, effects, theme=SwordArt.theme):
         super().__init__()
         overlay(self, clicks_pass=True)
-        self.art = {name: sword_art(name) for name in self.COLOURS}
+        self.theme = theme
+        self.art = {name: sword_art(name, theme=theme) for name in theme.colours}
         self.recorder, self.effects = recorder, effects
         self.mode, self.text, self.accent = "idle", "", self.RED
         self.vis, self.closing = 0.0, False
@@ -208,7 +210,7 @@ class Sword(SwordArt, QWidget):
             self.closing = True
 
     def on_hit(self):
-        self.effects.wave(self.x() + self.CUT, self.y() + self.AXIS, self.COLOURS[self.accent][0])
+        self.effects.wave(self.x() + self.CUT, self.y() + self.AXIS, self.theme.colours[self.accent][0])
 
     def _tick(self):
         now = time.time()
@@ -253,10 +255,10 @@ class Pill(QWidget):
     TEXT_X = 56          # where the words start, from the pill's left edge
     BARS, STEP = 17, 6   # sound level bars
     FADE = 0.3
-    COLOURS = {"red": (1, 0.36, 0.40), "violet": (0.655, 0.545, 0.98)}
 
-    def __init__(self, recorder):
+    def __init__(self, recorder, theme=SwordArt.theme):
         super().__init__()
+        self.theme = theme
         overlay(self, clicks_pass=True)
         self.recorder = recorder
         self.mode, self.text, self.accent = "idle", "", "red"
@@ -325,11 +327,12 @@ class Pill(QWidget):
             p.setBrush(colour((0, 0, 0), 0.004 * (11 - grow)))
             p.drawRoundedRect(box.adjusted(-grow, 3 - grow, grow, 3 + grow), self.HIGH / 2 + grow, self.HIGH / 2 + grow)
         p.setPen(QPen(colour((1, 1, 1), 0.13), 1))
-        p.setBrush(colour(SURFACE_RGB, 0.98))
+        surface = self.theme.rgb(*SURFACE_RGB)
+        p.setBrush(colour(surface, 0.98))
         p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), self.HIGH / 2, self.HIGH / 2)
 
         p.setPen(Qt.PenStyle.NoPen)
-        at, accent = QPointF(box.x() + 31, self.H / 2), self.COLOURS[self.accent]
+        at, accent = QPointF(box.x() + 31, self.H / 2), self.theme.plain(self.accent)
         if self.mode == "listening":
             for k in range(2):  # rings that spread out from the dot
                 ring = (t * 0.6 + k / 2) % 1
@@ -345,7 +348,7 @@ class Pill(QWidget):
         elif self.mode == "error":
             p.setBrush(colour(AMBER_RGB))
             p.drawEllipse(at, 10.5, 10.5)
-            p.setPen(QPen(colour(SURFACE_RGB), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(colour(surface), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(at - QPointF(0, 5), at + QPointF(0, 0.8))
             p.drawPoint(at + QPointF(0, 5.2))
         else:
@@ -385,6 +388,7 @@ class Before(QWidget):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self.surface = QColor("#131118")
         self.picture, self.left = QPixmap(), 0.0  # left: how much of it is still there, 1..0
         self.hide()
 
@@ -403,7 +407,7 @@ class Before(QWidget):
         painter.setOpacity(ease(self.left))
         painter.drawPixmap(0, 0, self.picture)
         end = self.picture.deviceIndependentSize().height()
-        painter.fillRect(QRectF(0, end, self.width(), self.height() - end), QColor("#131118"))
+        painter.fillRect(QRectF(0, end, self.width(), self.height() - end), self.surface)
 
 
 class Overlay(QWidget):
@@ -424,10 +428,9 @@ class AnswerCard(CardArt, Chat, QWidget):
     FADE = 0.27  # seconds from the waiting to the answer, or to a picture
     fed = Signal(int, str)
 
-    def __init__(self, model, effects, position=None):
+    def __init__(self, model, effects, position=None, theme=SwordArt.theme):
         super().__init__()
         overlay(self)
-        self.setStyleSheet(STYLE)
         self.setWindowTitle(rush.NAME)
         self.set_model(model)
         self.effects, self.position = effects, position
@@ -443,19 +446,42 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.tall = self.want_tall = 0   # the height of that part now, and where it is going
         self.max_height = 480
         self.rush = rush.Rush()
-        self.art = SwordArt._load("violet", self.BLADE * 2)  # twice the size, for sharp screens
-        for surfaces in self.art.values():
-            for s in surfaces:
-                s.set_device_scale(2, 2)
         self.snapshot = None  # the box as a picture, while it is in two halves
         self._build()
         self.fed.connect(self._feed)
         self.timer = QTimer(self, interval=25, timeout=self._tick)
         self.pill = QPushButton("Answer ready")
         self.pill.setObjectName("pill")
-        self.pill.setStyleSheet(STYLE)
         overlay(self.pill)
         self.pill.clicked.connect(self.expand)
+        self.escape = QTimer(self, interval=25, timeout=self._look_for_escape)
+        self.escape_was_down = True
+        self.wear(theme)
+
+    def wear(self, theme):
+        """The box in the colours of another theme, also while it is open."""
+        self.dress(theme)
+        self.art = sword_art("violet", self.BLADE, theme)
+        for w in (self, self.pill):
+            w.setStyleSheet(theme.css(STYLE))
+        self.before.surface = QColor(theme.css("#131118"))
+        if self.gap >= 0.5:
+            self._take_snapshot()
+        self.over.update()
+
+    def showEvent(self, _event):
+        self.escape_was_down = True  # held since before the box appeared: that doesn't count
+        self.escape.start()
+
+    def hideEvent(self, _event):
+        self.escape.stop()
+
+    def _look_for_escape(self):
+        """Esc closes the box, though it is not the window that has the keyboard."""
+        down = system.escape_down()
+        if down and not self.escape_was_down and not self.closing:
+            self.close_card()
+        self.escape_was_down = down
 
     def set_model(self, model):
         self.model_name = rush.NAME + " \u00b7 " + model.split(":")[0]
@@ -465,7 +491,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         return True
 
     def _cut_x(self):
-        return self.width() / 2 + (SwordArt.CUT - 419) * self.BLADE
+        return self.width() / 2 + (SwordArt.CUT - SwordArt.middle(self.theme)) * self.BLADE
 
     def _build(self):
         box = self.box = QFrame(self)
@@ -798,7 +824,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         QTimer.singleShot(1400, lambda: self.copy_btn.setText("Copy"))
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape and not self.closing:
             self.close_card()
 
     def closeEvent(self, event):
@@ -824,7 +850,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         dt, self.last_tick = min(0.1, now - self.last_tick), now
         was_split = self.gap >= 0.5
         if self.move_halves(now, dt) and self.isVisible() and not self.failed:
-            self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, SwordArt.COLOURS["violet"][0])
+            self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, self.theme.ask[0])
         self.fade = min(1.0, max(0.0, self.fade + dt * (-1 / 0.26 if self.closing else 1 / 0.4)))
         if self.closing:
             self.gap = max(self.gap, (self.SIDE - 8) * (1 - self.fade))
@@ -875,7 +901,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         """The gem beside the title, and the three stones while it thinks."""
         t = time.time() - self.t0
         glow = 0.55 + 0.45 * math.sin(t * 3.4) if self.busy else 0.0
-        draw_gem(cr, x + 34, y + 57, 10.5, glow, 15)
+        draw_gem(cr, x + 34, y + 57, 10.5, glow, 15, self.theme)
         left = ease(self.before.left)
         shown = 1 - left if self.part == "waiting" else left if self.was == "waiting" else 0
         if not shown:
@@ -883,7 +909,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         at = self.status.mapTo(self.box, QPoint(0, 0)).y() + self.status.height() / 2
         for i in range(1 if self.failed else 3):
             phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.8) if self.busy else 0.6
-            cr.set_source_rgba(*((0.98, 0.75, 0.36) if self.failed else (0.66, 0.50, 1)), (0.3 + 0.7 * phase) * shown)
+            cr.set_source_rgba(*((0.98, 0.75, 0.36) if self.failed else self.theme.rgb(0.66, 0.50, 1)), (0.3 + 0.7 * phase) * shown)
             diamond(cr, x + 28 + i * 12, y + at, 3 + 1.5 * phase, 4.5 + 2.5 * phase)
             cr.fill()
 
@@ -922,16 +948,17 @@ class App(Answers, QObject):
     @staticmethod
     def make_popup(cfg, recorder, effects):
         """The listening box the user chose. The control panel uses this for its previews too."""
+        theme = themes.of(cfg)
         if cfg["listening_style"] == "sword":
             try:
-                return Sword(recorder, effects)
+                return Sword(recorder, effects, theme)
             except Exception as err:  # e.g. the pictures are missing: dictation must still work
                 log.warning("cannot show the sword (%s); using the plain box", err)
-        return Pill(recorder)
+        return Pill(recorder, theme)
 
     @staticmethod
     def make_card(cfg, effects):
-        return AnswerCard(cfg["prompt_model"], effects, cfg["answer_box_position"])
+        return AnswerCard(cfg["prompt_model"], effects, cfg["answer_box_position"], themes.of(cfg))
 
     # ----- settings
 
@@ -943,7 +970,7 @@ class App(Answers, QObject):
         self.cfg.update(changes)
         self._use_settings()
         self.hotkey.blocked = True  # until the keys that are down now are let go
-        if "listening_style" in changes:
+        if "listening_style" in changes or "theme" in changes:
             self.popup.hide_popup()
             self.popup = self.make_popup(self.cfg, self.recorder, self.effects)
         if "engine" in changes or ("model" in changes and self.cfg["engine"] == "whisper"):
@@ -957,6 +984,8 @@ class App(Answers, QObject):
         self.ollama.model = cfg["prompt_model"]
         self.card.set_model(cfg["prompt_model"])
         self.card.position = cfg["answer_box_position"]
+        if self.card.theme != themes.of(cfg):
+            self.card.wear(themes.of(cfg))
         self.waiter.setInterval(int(cfg["start_delay_seconds"] * 1000))
         system.pause = max(0, cfg["key_delay_ms"]) / 1000
         actions = (self.on_down, self.on_mode, self.on_up, self.on_cancel)

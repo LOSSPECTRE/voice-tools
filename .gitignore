@@ -10,6 +10,7 @@ config.json
 *.log.*
 *.wav
 !assets/sounds/*.wav
+!assets/sounds/*/*.wav
 .dictate.lock
 
 # Leftovers and editor files

@@ -49,6 +49,7 @@ import pictures  # noqa: E402,F401  (the tests replace its find())
 import rush  # noqa: E402
 from core import (DATA, DEFAULTS, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber,  # noqa: E402,F401
                   clean_prompt, load_config, log, log_audio_stats, md_to_plain, save_wav)
+import themes  # noqa: E402
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, WaveArt, diamond, draw_gem, ease  # noqa: E402,F401
 
 
@@ -255,13 +256,13 @@ class Hotkey(threading.Thread):
     switches mode (Right Ctrl, then Left Ctrl -> prompt); any other key cancels.
     """
 
-    def __init__(self, bindings, on_down, on_mode, on_up, on_cancel, on_keyboard_found=None):
+    def __init__(self, bindings, on_down, on_mode, on_up, on_cancel, on_keyboard_found=None, on_escape=None):
         super().__init__(daemon=True)
         self.bindings = {name: parse_hotkey(spec) for name, spec in bindings.items()}
         self.binding_keys = {name: frozenset().union(*g) for name, g in self.bindings.items()}
         self.hot = frozenset().union(*self.binding_keys.values())  # every key of every hotkey
         self.on_down, self.on_mode, self.on_up, self.on_cancel = on_down, on_mode, on_up, on_cancel
-        self.on_keyboard_found = on_keyboard_found
+        self.on_keyboard_found, self.on_escape = on_keyboard_found, on_escape
         self.devices = {}  # fd -> InputDevice
         self.pressed = set()
         self.state = "idle"  # idle | held | blocked
@@ -363,6 +364,9 @@ class Hotkey(threading.Thread):
                 if not any_held:
                     self.state = "idle"
             mode = self.active
+            escape = value and self.pressed == {E.KEY_ESC}
+        if escape and self.on_escape:
+            self.on_escape()
         if event == "down":
             self.on_down(mode)
         elif event == "mode":
@@ -432,13 +436,13 @@ class ScreenWave(WaveArt, Gtk.Window):
         self.tick_id = None
         self.t0 = 0.0
 
-    def start(self, x, y, colour):
-        """x, y: where on the screen it starts."""
+    def start(self, x, y, colour, style="storm"):
+        """x, y: where on the screen it starts. style: its shape, from the theme."""
         if not self.works or not animations_on():
             return
         display = Gdk.Display.get_default()
         area = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
-        self.spread(x - area.x, y - area.y, area.width, area.height, colour)
+        self.spread(x - area.x, y - area.y, area.width, area.height, colour, style)
         self.t0 = time.time()
         self.resize(area.width, area.height)
         self.set_size_request(area.width, area.height)
@@ -477,11 +481,12 @@ class Effects:
     def __init__(self, cfg):
         self.volume = min(1.0, max(0.0, float(cfg["sound_volume"] or 0)))
         self.wave_on = bool(cfg["screen_wave"])
+        self.theme = themes.of(cfg)
         self.window = None
         self.playing = None
 
     def play(self, name):
-        path = os.path.join(HERE, "assets", "sounds", name + ".wav")
+        path = self.theme.sound(name)
         if not self.volume or not os.path.exists(path):
             return
         self.stop()
@@ -503,7 +508,7 @@ class Effects:
         if self.wave_on:
             if self.window is None:
                 self.window = ScreenWave()
-            self.window.start(x, y, colour)
+            self.window.start(x, y, colour, self.theme.style)
 
 
 # --------------------------------------------------------------------------- popup
@@ -520,9 +525,11 @@ class Popup(Gtk.Window):
     BARS = 17     # sound level bars
     BAR_STEP = 6
     FADE = 0.3   # seconds to appear or disappear
+    RED, VIOLET = "red", "violet"  # for dictation and for asking the AI; the theme says what they look like
 
-    def __init__(self, recorder):
+    def __init__(self, recorder, theme=themes.THEMES["classic"]):
         super().__init__(type=Gtk.WindowType.POPUP)  # never takes keyboard focus
+        self.theme = theme
         self.recorder = recorder
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
@@ -543,8 +550,6 @@ class Popup(Gtk.Window):
         self.closing = False
         self.hide_id = None
         self.tick_id = None
-
-    RED, VIOLET = (1, 0.36, 0.40), (0.655, 0.545, 0.98)
 
     def show_state(self, mode, text, hide_after=None, accent=None):
         """mode: listening | working | info | error. accent: colour of the listening dot."""
@@ -657,7 +662,8 @@ class Popup(Gtk.Window):
                 cr.set_source_rgba(0, 0, 0, 0.004 * (11 - grow))
                 cr.fill()
         pill(-0.5)
-        cr.set_source_rgba(*SURFACE_RGB, 0.98 if self.rgba else 1)
+        surface, accent = self.theme.rgb(*SURFACE_RGB), self.theme.plain(self.accent)
+        cr.set_source_rgba(*surface, 0.98 if self.rgba else 1)
         cr.fill_preserve()
         cr.set_source_rgba(1, 1, 1, 0.13)
         cr.set_line_width(1)
@@ -668,10 +674,10 @@ class Popup(Gtk.Window):
         if self.mode == "listening":
             for k in range(2):  # rings that spread out from the dot
                 ring = (t * 0.6 + k / 2) % 1
-                cr.set_source_rgba(*self.accent, 0.34 * (1 - ring))
+                cr.set_source_rgba(*accent, 0.34 * (1 - ring))
                 cr.arc(cx, cy, 7 + 11 * ring, 0, 2 * math.pi)
                 cr.fill()
-            cr.set_source_rgb(*self.accent)
+            cr.set_source_rgb(*accent)
             cr.arc(cx, cy, 7 + 2 * max(self.levels), 0, 2 * math.pi)
             cr.fill()
         elif self.mode == "working":
@@ -684,7 +690,7 @@ class Popup(Gtk.Window):
             cr.set_source_rgb(*AMBER_RGB)
             cr.arc(cx, cy, 10.5, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgb(*SURFACE_RGB)
+            cr.set_source_rgb(*surface)
             cr.set_line_width(2.5)
             cr.set_line_cap(cairo.LINE_CAP_ROUND)
             cr.move_to(cx, cy - 5)
@@ -715,7 +721,7 @@ class Popup(Gtk.Window):
             x0 = pad + pw - 26 - (self.BARS - 1) * self.BAR_STEP
             for i, lv in enumerate(self.levels):
                 half = 0.8 + 0.7 * math.sin(t * 4 - i * 0.6) ** 2 + 15 * lv
-                cr.set_source_rgba(*self.accent, min(1.0, 0.5 + lv))
+                cr.set_source_rgba(*accent, min(1.0, 0.5 + lv))
                 cr.move_to(x0 + i * self.BAR_STEP, cy - half)
                 cr.line_to(x0 + i * self.BAR_STEP, cy + half)
                 cr.stroke()
@@ -726,16 +732,16 @@ class Popup(Gtk.Window):
 
 class SwordPopup(SwordArt, Popup):
     """The listening box as a sword. Its two halves fly together like magnets when it appears and
-    part when it goes; energy winds around the blade and surges with the voice. Red for dictation,
-    violet for asking the AI. The sword is SwordArt's, the window Popup's."""
+    part when it goes; energy winds around the blade and surges with the voice. The theme has one colour
+    for dictation and one for asking the AI. The sword is SwordArt's, the window Popup's."""
 
     FONT = Pango.FontDescription("Pirata One, Ubuntu Sans, Sans 13")
     WORDS_END, WORDS_MAX = SwordArt.OX + 437, 350  # the words on the blade: how far right they go, and their room
     effects = None  # set by App
 
-    def __init__(self, recorder):
-        self.art = {name: self._load(name) for name in self.COLOURS}  # first: raises if files are missing
-        super().__init__(recorder)
+    def __init__(self, recorder, theme=themes.THEMES["classic"]):
+        self.art = {name: self._load(name, theme=theme) for name in theme.colours}  # first: raises if files are missing
+        super().__init__(recorder, theme)
         self.reset()
 
     # ----- state
@@ -781,8 +787,7 @@ class SwordPopup(SwordArt, Popup):
     def on_hit(self):
         if self.effects:
             x0, y0 = self.get_position()
-            violet = self.accent == self.VIOLET
-            self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.COLOURS["violet" if violet else "red"][0])
+            self.effects.wave(x0 + self.CUT, y0 + self.AXIS, self.theme.colours[self.accent][0])
 
     def _draw(self, _w, cr):
         self.paint(cr)
@@ -812,18 +817,20 @@ class SwordPopup(SwordArt, Popup):
             fill = cairo.SolidPattern(*light, shown)
         scale = min(1.0, self.WORDS_MAX / self.words_w)
         whole, left, right = self.art[self.hue]["sword"]
-        for part, surf, dx in ((("whole", whole, 0),) if self.gap < 0.5 else
-                               (("left", left, -self.gap), ("right", right, self.gap))):
+        for surf, side in ((whole, 0),) if self.gap < 0.5 else ((left, -1), (right, 1)):
             cr.save()
-            cr.translate(dx, 0)
-            if part != "whole":
-                self._cut_path(cr, part == "left")
+            if side:
+                self.half(cr, side)
+                self._cut_path(cr, side < 0)
                 cr.clip()
             cr.save()
             cr.rectangle(0, self.AXIS - 10.5, self.W, 21.5)  # the blade's bright edges stay
             cr.clip()
             cr.set_source(dark)
-            cr.mask_surface(surf, 0, 0)
+            if self.theme.item == "sword":
+                cr.mask_surface(surf, 0, 0)
+            else:  # the handle is too thin to write on
+                cr.paint()
             cr.restore()
 
             def words():
@@ -846,12 +853,13 @@ class SwordPopup(SwordArt, Popup):
 
 
 def make_popup(cfg, recorder):
+    theme = themes.of(cfg)
     if cfg["listening_style"] == "sword":
         try:
-            return SwordPopup(recorder)
+            return SwordPopup(recorder, theme)
         except Exception as err:  # e.g. the pictures are missing: dictation must still work
             log.warning("cannot show the sword (%s); using the pill", err)
-    return Popup(recorder)
+    return Popup(recorder, theme)
 
 
 # --------------------------------------------------------------------------- answer box
@@ -927,8 +935,20 @@ CARD_CSS = """
 #answer-card .pill image { color: #B3AEC0; }
 """
 
+_card_css = None  # one for all answer boxes
+
+
+def use_card_css(screen, theme):
+    global _card_css
+    if _card_css is None:
+        _card_css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(screen, _card_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+    _card_css.load_from_data(theme.css(CARD_CSS).encode())
+
+
 ACCENT = "#A78BFA"
 MONO = "Ubuntu Sans Mono"
+CODE_COLOURS = 'foreground="#DDD6FE" background="#302D3B"'
 
 
 def esc(s):
@@ -945,7 +965,7 @@ def md_inline(s, open_ended=False):
     out = []
     for i, part in enumerate(re.split(r"(`[^`]+`)", s)):
         if i % 2:
-            out.append(f'<span font_family="{MONO}" foreground="#DDD6FE" background="#302D3B">'
+            out.append(f'<span font_family="{MONO}" {CODE_COLOURS}>'
                        f"\u2009{esc(part[1:-1])}\u2009</span>")
             continue
         t = esc(part)
@@ -1001,15 +1021,15 @@ class MarkdownView:
     TEXT_LEFT = 22  # the view's own left margin
     ITEM_COL = 30   # room for a list item's bullet or number; its text starts after this
 
-    def __init__(self, view):
-        self.view = view
+    def __init__(self, view, theme=themes.THEMES["classic"]):
+        self.view, self.theme = view, theme
         b = self.buf = view.get_buffer()
-        b.create_tag("code", family=MONO, size_points=11.5, foreground="#E4DEF7",
-                     paragraph_background="#27252F", pixels_below_lines=0, pixels_above_lines=0,
+        b.create_tag("code", family=MONO, size_points=11.5, foreground=theme.css("#E4DEF7"),
+                     paragraph_background=theme.css("#27252F"), pixels_below_lines=0, pixels_above_lines=0,
                      pixels_inside_wrap=1, left_margin=self.TEXT_LEFT)
         b.create_tag("gap", size_points=4, pixels_below_lines=0, pixels_inside_wrap=0)
         b.create_tag("heading", size_points=13.5, pixels_above_lines=4)
-        b.create_tag("quote", foreground="#C9C3D6", left_margin=self.TEXT_LEFT + 12)
+        b.create_tag("quote", foreground=theme.css("#C9C3D6"), left_margin=self.TEXT_LEFT + 12)
         self.item_tags = {}
         self.reset()
 
@@ -1036,12 +1056,14 @@ class MarkdownView:
         return self.item_tags[key]
 
     def _insert(self, kind, prefix, body, gap):
-        b = self.buf
+        b, tint = self.buf, self.theme.css
+        prefix = tint(prefix)
         if gap:
             b.insert_with_tags_by_name(b.get_end_iter(), "\n ", "gap")
         if b.get_char_count():
             b.insert(b.get_end_iter(), "\n")
         start = b.get_char_count()
+        body = body.replace(CODE_COLOURS, tint(CODE_COLOURS))  # not every colour: the answer may be about colours
         markup = prefix + body
         if not valid_markup(markup):  # e.g. bold and italic crossing: show it without formatting
             markup = re.sub(r"<[^>]*>", "", markup)
@@ -1082,13 +1104,15 @@ class MarkdownView:
 
 
 class AnswerCard(CardArt, Chat, Gtk.Window):
-    """A dark steel box with the violet sword on its top edge; it shows the AI's answer as it is
+    """A dark steel box with the sword on its top edge; it shows the AI's answer as it is
     written. It never takes the keyboard focus by itself, so typing carries on where it was."""
 
     effects = None  # set by App
 
-    def __init__(self, model, position=None):
+    def __init__(self, model, position=None, theme=themes.THEMES["classic"]):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.rush = rush.Rush()
+        self.dress(theme)
         self.model_name = rush.NAME + " \u00b7 " + model.split(":")[0]
         self.position = {"right": 143, "top": 452, **position} if isinstance(position, dict) else None  # None: centre
         self.set_name("answer-card")
@@ -1106,9 +1130,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         if visual and screen.is_composited():
             self.set_visual(visual)
         self.set_app_paintable(True)
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CARD_CSS.encode())
-        Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        use_card_css(screen, theme)
         self.connect("draw", self._clear)
         self.connect("key-press-event", self._on_key)
         self.connect("delete-event", lambda *_: self.close_card() or True)
@@ -1135,7 +1157,6 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.closing = False
         self.done_at = 0.0
 
-        self.rush = rush.Rush()
         self.mood_at = 0.0    # when his mood last changed
         self.gap = 0.0        # how far each half is from its place right now
         self.apart = False    # True while the halves wait for the answer
@@ -1146,7 +1167,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.drawing = False
         self.shown = 1.0      # 0..1 while the box fades in or out
         try:
-            self.art = SwordPopup._load("violet", self.BLADE)
+            self.art = SwordPopup._load("violet", self.BLADE, theme)
         except Exception as err:  # the box works without its sword
             log.warning("no sword on the answer box: %s", err)
             self.art = None
@@ -1275,7 +1296,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.view.set_bottom_margin(2)
         self.view.set_pixels_below_lines(5)
         self.view.set_pixels_inside_wrap(3)
-        self.md = MarkdownView(self.view)
+        self.md = MarkdownView(self.view, self.theme)
         self.view.connect("size-allocate", self._fit_soon)
         self.scroll = Gtk.ScrolledWindow()
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -1672,10 +1693,14 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         return False
 
     def _on_key(self, _w, event):
-        if event.keyval == Gdk.KEY_Escape:
-            self.close_card()
-            return True
-        return False
+        return event.keyval == Gdk.KEY_Escape and self.escape()
+
+    def escape(self):
+        """Esc closes the box, but not the small button it was minimized to. Returns True if it did."""
+        if not self.get_visible() or self.closing or not self._shows_box():
+            return False
+        self.close_card()
+        return True
 
     def _on_drag(self, _w, event):
         if event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS:
@@ -1790,7 +1815,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             if self.effects and not self.failed and self._shows_box():
                 x0, y0 = self.get_position()
                 self.effects.wave(x0 + self._cut_x(), y0 + self.content.get_allocated_height() / 2,
-                                  SwordPopup.COLOURS["violet"][0])
+                                  self.theme.ask[0])
         self._move_rush(dt, now)
         if moving:
             self._shape()
@@ -1826,7 +1851,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             since = time.time() - self.done_at
             if since < 1.1:  # a little bounce when the answer is ready
                 size += 0.35 * math.exp(-3.9 * since) * math.sin(since * 11)
-        draw_gem(cr, 0, 0, min(w, h) * 0.34 * size, glow, min(w, h) / 2)
+        draw_gem(cr, 0, 0, min(w, h) * 0.34 * size, glow, min(w, h) / 2, self.theme)
         return False
 
     def _draw_dots(self, widget, cr):
@@ -1839,7 +1864,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             return False
         for i in range(3):
             phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.8) if self.busy else 0.6
-            cr.set_source_rgba(0.66, 0.50, 1, 0.3 + 0.7 * phase)
+            cr.set_source_rgba(*self.theme.rgb(0.66, 0.50, 1), 0.3 + 0.7 * phase)
             diamond(cr, 6 + i * 12, h / 2, 3 + 1.5 * phase, 4.5 + 2.5 * phase)
             cr.fill()
         return False
@@ -1864,7 +1889,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
 
     def _cut_x(self):
         """Where the box is cut in two: the same place as its sword."""
-        return self.content.get_allocated_width() / 2 + (SwordPopup.CUT - 419) * self.BLADE
+        return self.content.get_allocated_width() / 2 + (SwordPopup.CUT - SwordPopup.middle(self.theme)) * self.BLADE
 
     def _draw_halves(self, _w, cr):
         """Draws the whole box as one picture, to fade it or to show it in two halves."""
@@ -1920,7 +1945,7 @@ class App(Answers):
         self.answer_stream = None
         self.ready_text = f"Dictation ready: hold {hotkey_label(spec)}"
         self.hotkey = Hotkey(bindings, self.on_down, self.on_mode, self.on_up, self.on_cancel,
-                             self.on_keyboard_found)
+                             self.on_keyboard_found, self.on_escape)
         self.mode = "dictate"
         try:
             self.typer = Typer(self.cfg, self.hotkey)
@@ -1942,6 +1967,11 @@ class App(Answers):
     def on_keyboard_found(self):
         if self.typer:
             self.ui(self.popup.show_state, "info", self.ready_text, hide_after=3)
+
+    def on_escape(self):
+        """The box doesn't have the keyboard focus, so it would never hear of this key itself."""
+        if self.card:
+            self.ui(self.card.escape)
 
     def on_down(self, mode):
         # Wait a moment before switching the microphone on: if another key follows
@@ -2084,7 +2114,8 @@ class App(Answers):
     def ask(self, question):
         """Show the question in the answer box and let the AI answer it (UI thread)."""
         if self.card is None:
-            self.card = AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"])
+            self.card = AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"],
+                                   themes.of(self.cfg))
             self.card.on_close = self.stop_answer
             self.card.effects = self.effects
             self.card.on_ask = self.ask

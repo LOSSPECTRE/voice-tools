@@ -1,4 +1,4 @@
-"""Rush: the AI's name, and the tiny violet box that stands on the sword of the answer box.
+"""Rush: the AI's name, and the tiny box that stands on the sword of the answer box. COATS are his colours.
 
 Everything is drawn with cairo, so there is no picture file. Look at him in every mood with
     venv/bin/python tests/render_rush.py OUT.png
@@ -11,9 +11,18 @@ NAME = "Rush"
 MOODS = ("think", "write", "done", "sad")
 CHEER = 2.4  # seconds he celebrates when the answer is ready
 
-BODY, LIMB = (0.49, 0.27, 0.92), (0.33, 0.17, 0.66)
-TRIM, WHITE = (0.80, 0.66, 1.0), (1, 1, 1)
+WHITE = (1, 1, 1)
 INK = (0.05, 0.03, 0.09)
+# His colours: (name, body). His arms and feet are a darker shade of it unless a third one says otherwise,
+# his edges a lighter one.
+COATS = {"violet": ("Violet", (0.49, 0.27, 0.92)), "purple": ("Dark purple", (0.33, 0.08, 0.50)),
+         "teal": ("Teal", (0.03, 0.54, 0.51)), "orange": ("Fire orange", (0.86, 0.33, 0.05)),
+         "blue": ("Ice blue", (0.17, 0.46, 0.84)), "red": ("Crimson", (0.76, 0.09, 0.15)),
+         "green": ("Emerald", (0.05, 0.52, 0.27)), "gold": ("Gold", (0.74, 0.50, 0.06)),
+         "pink": ("Pink", (0.86, 0.25, 0.56)), "black": ("Shadow", (0.13, 0.12, 0.17)),
+         "yinyang": ("Yin and yang", (0.09, 0.09, 0.11), (0.93, 0.93, 0.95)),
+         "kaizen": ("Kaizen gold", (0.12, 0.10, 0.07), (0.80, 0.59, 0.03)),
+         "samurai": ("Samurai", (0.66, 0.04, 0.08), (0.11, 0.09, 0.11))}
 
 
 def _shade(colour, k):
@@ -51,10 +60,18 @@ class Rush:
 
     SCALE = 1.1  # he is about 38 pixels tall
 
-    def __init__(self):
+    def __init__(self, coat="violet"):
+        self.wear(coat)
         self.pose = {"left": 8.0, "right": 8.0, "tilt": 0.0, "look": 0.0, "gaze": 0.0, "up": 0.0}
         self.mood = "think"
         self.shut = False  # his eyes
+
+    def wear(self, coat):
+        """Another colour, from COATS."""
+        _name, self.body, *limb = COATS.get(coat, COATS["violet"])
+        self.limb = limb[0] if limb else tuple(_shade(self.body, 0.68))
+        self.trim = tuple(c + (1 - c) * 0.58 for c in self.body)
+        self.gem = tuple(c + (1 - c) * 0.86 for c in self.body)
 
     def step(self, dt, mood, t, split=False, still=False):
         """t: seconds since this mood began. split: the sword is in two halves.
@@ -98,36 +115,34 @@ class Rush:
         cr.translate(-2, -p["up"])
         cr.rotate(math.radians(p["tilt"]))
         for side in (-9, 3):  # feet
-            _box(cr, side, -4, 6, 4, 3, LIMB)
-        _box(cr, -13, -28, 26, 24, 6, BODY)
+            _box(cr, side, -4, 6, 4, 3, self.limb)
+        _box(cr, -13, -28, 26, 24, 6, self.body)
         self._details(cr)
         self._face(cr, p["look"], p["gaze"], glow)
         self._arm(cr, -13, -13, p["left"])
         self._arm(cr, 18, -16, -p["right"])
         cr.restore()
 
-    @staticmethod
-    def _arm(cr, x, y, degrees):
+    def _arm(self, cr, x, y, degrees):
         """degrees: 0 hangs down, 90 points left, -90 points right."""
         cr.save()
         cr.translate(x, y)
         cr.rotate(math.radians(degrees))
-        _box(cr, -2, -1, 4, 8, 1.6, LIMB)
-        _rect(cr, -1.6, 4.6, 3.2, 1.2, TRIM)  # a cuff
+        _box(cr, -2, -1, 4, 8, 1.6, self.limb)
+        _rect(cr, -1.6, 4.6, 3.2, 1.2, self.trim)  # a cuff
         cr.restore()
 
-    @staticmethod
-    def _details(cr):
+    def _details(self, cr):
         cr.set_line_width(0.8)
-        cr.set_source_rgba(*TRIM, 0.9)  # light on the upper edges
+        cr.set_source_rgba(*self.trim, 0.9)  # light on the upper edges
         cr.move_to(-12, -9)
         cr.line_to(-12, -27)
         cr.line_to(12, -27)
         cr.stroke()
         for x in (-10.4, 9.2):  # a rivet in each corner
             for y in (-25.4, -7.4):
-                _rect(cr, x, y, 1.3, 1.3, TRIM)
-        _rect(cr, -12.5, -5.8, 25, 1.4, LIMB)  # a darker hem
+                _rect(cr, x, y, 1.3, 1.3, self.trim)
+        _rect(cr, -12.5, -5.8, 25, 1.4, self.limb)  # a darker hem
         for x in (14.6, 16.6):  # vents in his side
             cr.move_to(x, -13 - (x - 13) * 0.7)
             cr.line_to(x, -8 - (x - 13) * 0.7)
@@ -139,7 +154,7 @@ class Rush:
         for x, y in ((1.9, -23.8), (0, -21.4), (-1.9, -23.8)):
             cr.line_to(x, y)
         cr.close_path()
-        cr.set_source_rgba(0.93, 0.86, 1, 0.7 + 0.3 * glow)
+        cr.set_source_rgba(*self.gem, 0.7 + 0.3 * glow)
         cr.fill()
         for side in (-1, 1):
             x, y = side * 5.2 + look, -15.6 + gaze * 0.7

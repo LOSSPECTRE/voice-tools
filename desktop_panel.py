@@ -22,7 +22,9 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame,
 import core
 import rush
 import system
+import themes
 from qtdraw import paint_cairo, sword_art
+from sparks import Sparks
 from swordart import SwordArt
 
 RIGHT_SIDE = {"right": 60, "top": 140}
@@ -89,6 +91,11 @@ class PretendVoice:
         return max(0.0, 0.45 + 0.4 * math.sin(t * 5) * math.sin(t * 1.7))
 
 
+def tint(widget, colour):
+    """A colour of this file in the theme of the window the widget is in."""
+    return QColor(getattr(widget.window(), "theme", SwordArt.theme).css(colour))
+
+
 def seen(widget):
     """Is anything of the window on screen? If not, its animations can rest."""
     window = widget.window().windowHandle()
@@ -123,11 +130,11 @@ class Switch(QAbstractButton):
             self._move(float(on))
 
     def paintEvent(self, _event):
-        off, on = QColor("#2A2536"), QColor("#7A4BE8")
+        off, on = tint(self, "#2A2536"), tint(self, "#7A4BE8")
         mix = lambda a, b: int(a + (b - a) * self.at)  # noqa: E731
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor("#A78BFA" if self.isChecked() or self.hasFocus() else "#4A4260"), 1))
+        p.setPen(QPen(tint(self, "#A78BFA" if self.isChecked() or self.hasFocus() else "#4A4260"), 1))
         p.setBrush(QColor(mix(off.red(), on.red()), mix(off.green(), on.green()), mix(off.blue(), on.blue())))
         p.drawRoundedRect(QRectF(0.5, 0.5, 43, 23), 11.5, 11.5)
         p.setPen(Qt.PenStyle.NoPen)
@@ -149,7 +156,7 @@ class Choice(QComboBox):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor("#CFC6E6" if self.isEnabled() else "#4A4260"), 1.6, Qt.PenStyle.SolidLine,
+        p.setPen(QPen(tint(self, "#CFC6E6" if self.isEnabled() else "#4A4260"), 1.6, Qt.PenStyle.SolidLine,
                       Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         x, y = self.width() - 17, self.height() / 2 - 2
         p.drawPolyline([QPointF(x - 4, y), QPointF(x, y + 4), QPointF(x + 4, y)])
@@ -161,7 +168,7 @@ class Slider(QSlider):
 
 
 class Progress(QWidget):
-    """A bar of violet energy, for the download of the speech model."""
+    """A bar of energy, for the download of the speech model."""
 
     def __init__(self):
         super().__init__()
@@ -185,7 +192,7 @@ class Progress(QWidget):
 
     def _draw(self, cr):
         w, y = self.width() - 12, self.height() / 2
-        colour, core_ = SwordArt.COLOURS["violet"]
+        colour, core_ = getattr(self.window(), "theme", SwordArt.theme).ask
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_width(5)
         cr.set_source_rgb(0.165, 0.145, 0.212)
@@ -255,19 +262,21 @@ class Side(QWidget):
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(SIDE))
-        p.fillRect(QRect(self.width() - 1, 0, 1, self.height()), QColor("#2C2738"))
+        p.fillRect(self.rect(), tint(self, SIDE))
+        p.fillRect(QRect(self.width() - 1, 0, 1, self.height()), tint(self, "#2C2738"))
         b = self.group.checkedButton()
         y = b.y() if self.at is None or self.glide.state() != QVariantAnimation.State.Running else self.at
         self.at = y
-        p.fillRect(QRectF(0, y, self.width() - 1, b.height()), QColor(139, 80, 255, 41))
-        p.fillRect(QRectF(0, y, 3, b.height()), QColor("#A78BFA"))
+        glow = tint(self, "#8B50FF")
+        glow.setAlpha(41)
+        p.fillRect(QRectF(0, y, self.width() - 1, b.height()), glow)
+        p.fillRect(QRectF(0, y, 3, b.height()), tint(self, "#A78BFA"))
 
 
 # --------------------------------------------------------------------------- living pictures
 
 class Banner(SwordArt, QWidget):
-    """The sword on the first page. Red is for dictation, violet for Rush, who then stands on it; a click
+    """The sword on the first page. One colour is for dictation, the other for Rush, who then stands on it; a click
     swaps them. While the microphone is on, it surges with the voice just like the real one. It holds still
     while another window is in use."""
 
@@ -278,17 +287,23 @@ class Banner(SwordArt, QWidget):
         super().__init__()
         self.app = app
         self.recorder = self  # SwordArt asks it for the level
-        self.art = {name: sword_art(name, self.SIZE) for name in self.COLOURS}
         self.mode, self.accent, self.next = "listening", self.RED, self.RED
         self.vis, self.closing = 0.0, False
         self.rush, self.since = rush.Rush(), 0.0
         self.last_tick = time.time()
         self.reset()
+        self.wear(self.theme)
         self.setFixedHeight(math.ceil(self.H * self.SIZE))
         self.setMinimumWidth(math.ceil(self.W * self.SIZE * 0.86))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"Red listens, violet asks {rush.NAME}. Click to swap them.")
+        self.setToolTip(f"One colour listens, the other asks {rush.NAME}. Click to swap them.")
         self.timer = QTimer(self, interval=30, timeout=self._tick)
+
+    def wear(self, theme):
+        self.art = {name: sword_art(name, self.SIZE, theme) for name in theme.colours}
+        self.theme, self.sparks = theme, Sparks(theme.style)
+        self.rush.wear(theme.rush)
+        self.update()
 
     @property
     def level(self):
@@ -339,13 +354,13 @@ class Banner(SwordArt, QWidget):
 
     def _draw(self, cr):
         k = self.SIZE
-        cr.translate(round(self.width() / 2 - 419 * k), 0)  # 419: the middle of the sword in its picture
+        cr.translate(round(self.width() / 2 - self.middle(self.theme) * k), 0)
         cr.scale(k, k)
         self.paint(cr)
         if self.accent == self.VIOLET:
             cr.push_group()
             self.rush.SCALE = 1.5
-            self.rush.draw(cr, 283, self.AXIS - 7, 0.5)
+            self.rush.draw(cr, *((self.CUT, self.AXIS - 62) if self.theme.item == "yinyang" else (283, self.AXIS - self.perch(self.theme))), 0.5)
             cr.pop_group_to_source()
             cr.paint_with_alpha(self.vis)
 
@@ -395,12 +410,12 @@ class Panel(QWidget):
         self.setObjectName("panel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle("Voice Tools")
-        self.setStyleSheet(STYLE)
         self.setMinimumSize(820, 520)
         self.resize(920, 690)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.saved = copy.deepcopy(app.cfg)
         self.cfg = copy.deepcopy(self.saved)
+        self.theme, self.banner = None, None
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
         self.capture = None   # the "press keys" that is waiting
@@ -457,13 +472,30 @@ class Panel(QWidget):
         self.poll = QTimer(self, interval=700, timeout=self._refresh)
         self.catcher = QTimer(self, interval=15, timeout=self._catch)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Close), self, self.close)
+        self._dress()
         self._refresh()
+
+    def _dress(self):
+        """The whole panel in the colours of the chosen theme, also before it is saved."""
+        theme = themes.of(self.cfg)
+        if theme == self.theme:
+            return
+        self.theme = theme
+        self.setStyleSheet(theme.css(STYLE))
+        for figure in (self.rush, self.figure):
+            figure.rush.wear(theme.rush)
+        if self.banner:
+            self.banner.wear(theme)
+        self.about.setText(theme.about)
+        if self.isVisible():
+            system.colour_title(self.winId(), theme.css(SIDE))
+        self.update()
 
     def open(self):
         """Shows the window, in front of everything."""
         if not self.isVisible():
             system.in_dock(True)
-            system.colour_title(self.winId(), SIDE)
+            system.colour_title(self.winId(), self.theme.css(SIDE))
             self._show_all()
             self._find_models()
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -563,6 +595,7 @@ class Panel(QWidget):
     def _set(self, key, value):
         if not self.filling:
             self.cfg[key] = value
+            self._dress()
             self._changed()
 
     def _fill(self, refresher):
@@ -664,21 +697,27 @@ class Panel(QWidget):
                   self._button("Listening box", self._preview_listening), self._button("Answer box", self._preview_answer))
 
     def _look(self, page):
+        self.figure = RushView()
+        self.figure.feel("done")
+        g = self._group(page, "Theme", self.figure)
+        self.about = self._label("", "why")
+        self._row(g, "Theme", self.about, self._choice("theme", [(t.key, t.name) for t in themes.THEMES.values()]))
+        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", self._choice(
+            "rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
+        self._row(g, "Try it", None, self._button("Listening box", self._preview_listening),
+                  self._button("Answer box", self._preview_answer))
         g = self._group(page, "Look")
         self._row(g, "Listening box", "The plain one uses less processor power.",
-                  self._choice("listening_style", [("sword", "Sword"), ("pill", "Plain")]))
+                  self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
         self._row(g, "Wave across the screen", "A see-through ring of light when the halves meet.", self._switch("screen_wave"))
         self._row(g, "Answer box opens", None, self._choice("answer_box_position", [
             ("center", "In the middle"), (RIGHT_SIDE, "On the right")], lambda _: "My own place"))
         g = self._group(page, "Sound")
         self._row(g, "Loudness", "All the way to the left turns the sounds off.",
                   *self._slider("sound_volume", 0, 1, 0.05, lambda v: f"{v:.0%}" if v else "Off"))
-        self._row(g, "Listen", None, self._button("Sword joins", lambda: self._sound("sword-join")),
-                  self._button("Sword parts", lambda: self._sound("sword-part")),
+        self._row(g, "Listen", None, self._button("Halves join", lambda: self._sound("sword-join")),
+                  self._button("Halves part", lambda: self._sound("sword-part")),
                   self._button("Answer", lambda: self._sound("box-join")))
-        g = self._group(page)
-        self._row(g, "See it all together", None, self._button("Listening box", self._preview_listening),
-                  self._button("Answer box", self._preview_answer))
 
     def _dictation(self, page):
         g = self._group(page, "Speech recognition")
@@ -846,6 +885,7 @@ class Panel(QWidget):
             self.bar_slide.start()
 
     def _show_all(self):
+        self._dress()
         for refresher in self.refreshers:
             refresher()
 

@@ -43,6 +43,24 @@ Open **Voice Tools** from the app menu, or run `dictation panel`. There you can 
 stop dictation, choose the look, sounds, keys and AI model, and try it all out before saving.
 It changes `config.json` for you and restarts dictation to apply the changes.
 
+### Themes
+
+In **Look and sound** you choose a theme. Each has its own item, colours, animations and sounds, in both boxes,
+the control panel, the wave across the screen and Rush.
+
+| Theme | Item | Energy | Sound |
+|---|---|---|---|
+| **Crimson and violet** | Sword | Lightning and embers | A heavy boof |
+| **Kaizen** | The KaizenAI sign, black and gold | Print dots and flashes | A punch and a bright chime |
+| **Samurai** | Helmet and mask, with a katana | A red sun and falling petals | War drums and a plucked string |
+| **Dark purple** | Spell book | Rising runes and a spinning magic circle | A deep, haunted pull |
+| **Teal** | Whale | Flowing water, ripples and bubbles | An underwater thud and the whale's song |
+| **Dragon fire** | Battle axe | Flames and flying sparks | A burst of fire |
+| **Frost** | Ice crown | Growing ice and drifting snow | A cold blow and breaking ice |
+| **Yin and yang** | The turning sign | Black and white streams, and the eight signs | Two breaths that meet in a deep drum |
+
+Rush wears the colour of the theme, or one of thirteen colours you choose for him.
+
 ## Ask the AI: hold Left Ctrl + Right Ctrl and ask a question
 
 Hold both Ctrl keys, ask a question out loud, and let go. A dark steel box
@@ -56,8 +74,7 @@ growing downwards. Nothing is typed into your text box.
   Pressing Right Ctrl first and adding Left Ctrl also works.
 - The title is what it heard (so you can check it), with the answer below.
 - Buttons in its top bar: **minimize** it to a small "Answer ready" button in
-  the bottom right corner (click it to open it again), and **close** it (or press Esc after clicking the
-  box). Closing it while the AI is still writing stops the AI.
+  the bottom right corner (click it to open it again), and **close** it (or press Esc, also while you are in another window). Closing it while the AI is still writing stops the AI.
 - Button at the bottom: **Stop** while the AI is writing (keeps what it has written
   so far), then **Copy** to copy the answer.
 - Drag the top bar to move the box. It never takes the keyboard away from the
@@ -90,7 +107,9 @@ The control panel changes most of these for you.
 | Setting | Default | Meaning |
 |---|---|---|
 | `hotkey` | `rightctrl` | Key(s) to hold: `rightctrl`, `leftctrl`, `ctrl+alt`, `f9`… Run `./find-key.py` in this folder and press a key to see its name |
-| `listening_style` | `sword` | How the listening box looks: `sword`, or `pill` for a plain dark one that uses less processor power |
+| `theme` | `classic` | Colours, sounds and animations: `classic`, `purple`, `teal`, `ember`, `frost`, `yinyang`, `kaizen` or `samurai` (see [Themes](#themes)) |
+| `rush_colour` | `theme` | Rush's colour: `theme` follows the theme, or `violet`, `purple`, `teal`, `orange`, `blue`, `red`, `green`, `gold`, `pink`, `black`, `yinyang`, `kaizen`, `samurai` |
+| `listening_style` | `sword` | How the listening box looks: `sword` (the item of the theme), or `pill` for a plain dark one that uses less processor power |
 | `sound_volume` | `0.9` | Sound effects: `0` turns them off, `1` is loudest |
 | `screen_wave` | `true` | The wave of light over the whole screen when the halves meet; `false` turns it off |
 | `prompt_hotkey` | `leftctrl+rightctrl` | Keys for asking the AI; `""` turns it off |

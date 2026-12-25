@@ -24,11 +24,11 @@ def paint_cairo(widget, painter, draw):
     painter.drawImage(0, 0, image)
 
 
-@functools.lru_cache(maxsize=None)
-def sword_art(name, size=1.0):
+@functools.lru_cache(maxsize=6)  # they are big
+def sword_art(name, size=1.0, theme=SwordArt.theme):
     """The pictures of the red or violet sword, sharp on Retina screens too. size: how big it will be drawn,
     compared with the listening box. Shrinking them again for every frame would take most of the time."""
-    art = SwordArt._load(name, 2 * size)
+    art = SwordArt._load(name, 2 * size, theme)
     for surfaces in art.values():
         for s in surfaces:
             s.set_device_scale(2 * size, 2 * size)

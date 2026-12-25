@@ -113,4 +113,22 @@ ok("the old chat is forgotten", len(sent[-1]) == 2)
 c.close_card(); pump(0.6)
 ask("Hello again", "Hi again!")
 ok("closing the box forgets the chat too", len(sent[-1]) == 2 and c.get_visible())
+
+
+def key(code, *also):  # what the keyboard would tell
+    for down in (1, 0):
+        for k in (*also, code):
+            app.hotkey._handle(k, down)
+    pump(0.8)
+
+
+ESC = d.E.KEY_ESC
+key(ESC, d.E.KEY_LEFTSHIFT)
+ok("Shift+Esc leaves the box alone", c.get_visible())
+c.minimize(); pump(0.4); key(ESC)
+ok("so does Esc while it is minimized", c.get_visible() and c.home)
+c.expand(); pump(0.2); key(ESC)
+ok("Esc closes the box, though another window has the keyboard", not c.get_visible() and not c.turns)
+key(ESC)
+ok("Esc again does nothing", not c.get_visible())
 sys.exit(bool(bad))

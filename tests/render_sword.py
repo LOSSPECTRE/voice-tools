@@ -1,6 +1,6 @@
 """Draw the sword listening box at several moments to one PNG (nothing appears on screen).
 
-    venv/bin/python tests/render_sword.py OUT.png
+    venv/bin/python tests/render_sword.py OUT.png [THEME]
 """
 import os, random, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,7 +12,7 @@ random.seed(4)
 class FakeRecorder:
     level = 0.0
 rec = FakeRecorder()
-pop = d.SwordPopup(rec)
+pop = d.SwordPopup(rec, d.themes.THEMES[sys.argv[2] if len(sys.argv) > 2 else "classic"])
 clock = [1000.0]
 d.time = swordart.time = type("Clock", (), {"time": staticmethod(lambda: clock[0])})  # run faster than real time
 shown = [False]

@@ -18,6 +18,8 @@ import time
 import urllib.request
 
 import dictate as d
+import rush
+import themes
 from dictate import E, GLib, Gdk, Gtk, Pango, cairo
 from gi.repository import Gio
 
@@ -219,9 +221,8 @@ class Panel(Gtk.ApplicationWindow):
         self.set_default_size(900, 680)
         self.set_icon_from_file(os.path.join(HERE, "assets", "icon.png"))
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), provider,
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         bar = Gtk.HeaderBar(title="Voice Tools")
         bar.set_show_close_button(True)
@@ -229,6 +230,8 @@ class Panel(Gtk.ApplicationWindow):
 
         self.saved = d.load_config()
         self.cfg = copy.deepcopy(self.saved)
+        self.theme = self.art = None
+        self._dress()
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
         self.working = False
@@ -288,6 +291,20 @@ class Panel(Gtk.ApplicationWindow):
         self._refresh()
         self.poll = GLib.timeout_add(1500, self._refresh)
         threading.Thread(target=self._find_models, daemon=True).start()
+
+    def _dress(self):
+        """The whole panel in the colours of the chosen theme, also before it is saved."""
+        theme = themes.of(self.cfg)
+        if theme == self.theme:
+            return
+        if self.theme is None or theme.key != self.theme.key:
+            self.css.load_from_data(theme.css(CSS).encode())
+            try:
+                self.art = d.SwordPopup._load("red", 0.7, theme)
+            except Exception as err:
+                d.log.warning("no sword in the panel: %s", err)
+        self.theme = theme
+        self.queue_draw()
 
     def _go(self, page):
         self.pages.set_visible_child_name(page)
@@ -356,6 +373,7 @@ class Panel(Gtk.ApplicationWindow):
     def _set(self, key, value):
         if not self.filling:
             self.cfg[key] = value
+            self._dress()
             self._changed()
 
     def _fill(self, refresher):
@@ -422,11 +440,6 @@ class Panel(Gtk.ApplicationWindow):
     # ----- pages
 
     def _overview(self, page):
-        self.art = None
-        try:
-            self.art = d.SwordPopup._load("red", 0.7)
-        except Exception as err:
-            d.log.warning("no sword in the panel: %s", err)
         if self.art:
             banner = Gtk.DrawingArea()
             banner.set_size_request(-1, 150)
@@ -461,9 +474,25 @@ class Panel(Gtk.ApplicationWindow):
                   self._button("Answer box", self._preview_answer))
 
     def _look(self, page):
+        g = self._group(page, "Theme")
+        about = self._label("", "why")
+        box = self._choice("theme", [(t.key, t.name) for t in themes.THEMES.values()])
+        words = self._row(g, "Theme", " ", box).get_children()[0].get_children()[0]
+        words.remove(words.get_children()[1])
+        words.pack_start(about, False, False, 0)
+        tell = lambda *_: about.set_text(themes.of(self.cfg).about)
+        box.connect("changed", tell)
+        self._fill(tell)
+        figure = Gtk.DrawingArea()
+        figure.set_size_request(64, 52)
+        figure.connect("draw", self._draw_rush)
+        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", figure,
+                  self._choice("rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
+        self._row(g, "Try it", None, self._button("Listening box", self._preview_listening),
+                  self._button("Answer box", self._preview_answer))
         g = self._group(page, "Look")
         self._row(g, "Listening box", "The plain one uses less processor power.",
-                  self._choice("listening_style", [("sword", "Sword"), ("pill", "Plain")]))
+                  self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
         self._row(g, "Wave across the screen", "A see-through ring of light when the halves meet.",
                   self._switch("screen_wave"))
         self._row(g, "Answer box opens", None,
@@ -473,12 +502,9 @@ class Panel(Gtk.ApplicationWindow):
         self._row(g, "Loudness", "All the way to the left turns the sounds off.",
                   self._slider("sound_volume", 0, 1, 0.05, lambda v: f"{v * 100:.0f}%" if v else "Off"))
         self._row(g, "Listen", None,
-                  self._button("Sword joins", lambda: self._sound("sword-join")),
-                  self._button("Sword parts", lambda: self._sound("sword-part")),
+                  self._button("Halves join", lambda: self._sound("sword-join")),
+                  self._button("Halves part", lambda: self._sound("sword-part")),
                   self._button("Answer", lambda: self._sound("box-join")))
-        g = self._group(page)
-        self._row(g, "See it all together", None, self._button("Listening box", self._preview_listening),
-                  self._button("Answer box", self._preview_answer))
 
     def _dictation(self, page):
         g = self._group(page, "Speech recognition")
@@ -550,20 +576,26 @@ class Panel(Gtk.ApplicationWindow):
             getattr(self.log_view, f"set_{edge}_margin")(10)
         page.pack_start(self.log_view, True, True, 0)
 
+    def _draw_rush(self, widget, cr):
+        figure = rush.Rush(self.theme.rush)
+        figure.step(1, "done", rush.CHEER, still=True)
+        figure.draw(cr, widget.get_allocated_width() / 2, widget.get_allocated_height() - 4, 0.6)
+        return False
+
     def _draw_banner(self, widget, cr):
         w, h = widget.get_allocated_width(), widget.get_allocated_height()
         size, P = 0.7, d.SwordPopup
-        x, y = w / 2 - 419 * size, h / 2 - P.AXIS * size
+        x, y = w / 2 - P.middle(self.theme) * size, h / 2 - P.AXIS * size
         cr.save()  # a flat glow that ends before the edges do
         cr.translate(w / 2, h / 2)
         cr.scale(1, h / w)
-        P._light(cr, 0, 0, w / 2, (0.8, 0.06, 0.12), 0.28)
+        P._light(cr, 0, 0, w / 2, [0.8 * c for c in self.theme.dictate[0]], 0.28)
         cr.restore()
         for kind, alpha in (("glow", 0.75), ("sword", 1)):
             cr.set_source_surface(self.art[kind][0], x, y)
             cr.paint_with_alpha(alpha)
-        for gem, r in P.GEMS:
-            P._light(cr, x + gem * size, h / 2, r * size, P.COLOURS["red"][1], 0.5)
+        for gem, r in P.gems(self.theme):
+            P._light(cr, x + gem * size, h / 2, r * size, self.theme.dictate[1], 0.5)
         return False
 
     # ----- choosing keys by pressing them
@@ -595,8 +627,9 @@ class Panel(Gtk.ApplicationWindow):
         return False
 
     def _on_key(self, _w, event):
-        if not self.capture:
-            return False
+        if not self.capture:  # Esc closes the answer box that is shown to try it out
+            return bool(self.card and event.type == Gdk.EventType.KEY_PRESS and event.keyval == Gdk.KEY_Escape
+                        and self.card.escape())
         name = key_name(event.hardware_keycode - 8)  # X11 counts 8 higher than Linux
         if name is None:
             return True
@@ -650,6 +683,7 @@ class Panel(Gtk.ApplicationWindow):
 
     def _undo(self):
         self.cfg = copy.deepcopy(self.saved)
+        self._dress()
         for refresher in self.refreshers:
             refresher()
         self.bar.set_reveal_child(False)
@@ -777,7 +811,7 @@ class Panel(Gtk.ApplicationWindow):
     def _preview_answer(self):
         if self.card:
             self.card.destroy()
-        card = self.card = d.AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"])
+        card = self.card = d.AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"], self.theme)
         card.effects = self._new_effects()
         gen = card.begin("What will my answers look like?")
         words = ("Just like this. The two halves wait while the AI **thinks**, then snap together.\n\n"

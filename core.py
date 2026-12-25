@@ -67,6 +67,11 @@ DEFAULTS = {
     # Keep a copy of the latest dictation in last-recording.wav (for fixing accuracy problems)
     "save_last_recording": False,
 
+    # Colours, sounds and animations: "classic", "purple", "teal", "ember", "frost", "yinyang", "kaizen"
+    # or "samurai" (themes.py)
+    "theme": "classic",
+    # Rush's own colour, or "theme" for the one that belongs to the theme (COATS in rush.py)
+    "rush_colour": "theme",
     # How the listening box looks: "sword" or "pill"
     "listening_style": "sword",
     # Sound effects of the sword and the answer box: 0 (off) to 1 (loudest)

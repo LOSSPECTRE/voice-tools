@@ -16,6 +16,14 @@ README, imported here:
   `dictation restart`, then `dictation log` to check it loaded ("parakeet ready").
 - **Shared by all systems:** `core.py` (settings, `Transcriber`, `Ollama`, `Chat`, `Answers`), `swordart.py` (all cairo drawing:
   `SwordArt`, `CardArt`, `WaveArt`), `pictures.py`, `rush.py`. `dictate.py` is the Ubuntu app (GTK) on top of them.
+- **Themes:** `themes.py` (colours, item, `themes.of(cfg)`), `assets/make_items.py` (draws the axe, book, whale, crown, yin-yang,
+  samurai helmet and KaizenAI sign; they break like the sword, so the code calls every item "sword"; a theme's item need not be a weapon),
+  `SwordArt.LIGHTS`, `SPAN` and `PERCH` (where an item's gems, energy and Rush are), `sparks.py` (what flies off the sword), `SwordArt.half`, `_behind`, `_in_front`
+  and `_impact` (each `style`'s movement), `assets/sounds/<theme>/`. Style sheets and drawings are written in the first theme's violet;
+  `theme.css()` and `theme.rgb()` recolour them, so write new colours in violet too and pass them through. The sword's two colours
+  are called "red" (dictation) and "violet" (asking) in every theme. Rush's colours are `rush.COATS`; his shape stays the same.
+  `render_sword.py OUT.png THEME` and `render_answer_box.py OUTDIR THEME` draw one theme.
+- **Esc** closes the answer box though it has no focus: `Hotkey.on_escape` on Ubuntu, `system.escape_down()` elsewhere.
 - **macOS and Windows:** `desktop.py` (Qt), `desktop_panel.py` (its control panel, a window of the running app, so saving needs
   no restart), `qtdraw.py` (shows cairo in Qt) and `system.py` (keys, typing, microphone). A new setting goes in both panels.
   The user reports that everything works on a real Intel Mac (December 2026, before the panel was added); nobody has reported trying
@@ -70,3 +78,5 @@ README, imported here:
   - For the whole flow, make an `App()`, replace `recorder.stop` and `transcriber.transcribe` with
     stand-ins, and call `_finish("prompt")`. Replace `ollama.answer` and `ollama.is_loaded` too:
     loading the real AI model (about 4 GB) in a test once ran the laptop out of memory and killed VS Code.
+  - Four picture-drawing scripts at once did the same. Run heavy ones one at a time, with a limit:
+    `systemd-run --user --scope -p MemoryMax=700M -p MemorySwapMax=0 …`.

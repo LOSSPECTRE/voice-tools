@@ -1,6 +1,6 @@
 """Draw the answer box in each state to PNG files (offscreen, nothing appears on screen).
 
-    venv/bin/python tests/render_answer_box.py OUTDIR
+    venv/bin/python tests/render_answer_box.py OUTDIR [THEME]
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -9,7 +9,8 @@ from dictate import Gtk, Gdk, GLib, cairo
 OUT = os.path.join(sys.argv[1] if len(sys.argv) > 1 else "/tmp/answer-box-render", "")
 os.makedirs(OUT, exist_ok=True)
 
-card = d.AnswerCard("gemma4:e2b-it-qat")
+THEME = d.themes.THEMES[sys.argv[2] if len(sys.argv) > 2 else "classic"]
+card = d.AnswerCard("gemma4:e2b-it-qat", theme=THEME)
 card.remove(card.content)
 off = Gtk.OffscreenWindow()
 off.set_name("answer-card")
@@ -97,7 +98,7 @@ shot("8-stopped")
 # The pill at the bottom of the screen, in each state
 class FakeRecorder:
     level = 0.5
-pop = d.Popup(FakeRecorder())
+pop = d.Popup(FakeRecorder(), THEME)
 pop.rgba = True
 pills = [("listening", "Listening…", None), ("listening", "Ask the AI: listening…", pop.VIOLET),
          ("working", "Transcribing…", None), ("info", "Dictation ready: hold Right Ctrl", None),

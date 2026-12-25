@@ -132,6 +132,16 @@ ok("without Ollama it says what to do", card.failed and "ollama.com" in card.hin
 shot(card, "no-ollama")
 card.close_card(); pump(0.6)
 ok("close", not card.isVisible() and not card.timer.isActive())
+system.pretend.add("esc"); app.ask("Hello"); pump(0.5)
+ok("Esc held since before the box opened does nothing", card.isVisible() and not card.closing)
+system.pretend.clear(); pump(0.1); system.pretend.add("esc"); pump(0.1); system.pretend.clear(); pump(0.7)
+ok("Esc closes the box, though another window has the keyboard", not card.isVisible() and not card.escape.isActive())
+app.save({"theme": "teal"}); app.save({"rush_colour": "gold"})
+ok("a new theme is used at once", app.popup.theme.key == card.theme.key == "teal" and app.effects.cfg["theme"] == "teal"
+   and card.rush.body == desktop.rush.COATS["gold"][1] and "#A78BFA" not in card.styleSheet())
+del sounds[:]
+app.popup.show_state("listening"); pump(0.8); app.popup.hide_popup(); pump(0.5)
+ok("with its own sounds", len(sounds) == 2)
 app.set_option("screen_wave", False)
 ok("settings are saved", core.load_config()["screen_wave"] is False)
 sys.exit(bool(bad))
