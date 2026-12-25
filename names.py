@@ -59,6 +59,15 @@ def _size(s):
     return sum(map(_weight, s))
 
 
+@functools.lru_cache(maxsize=None)
+def _swap(x, y):
+    if x in VOWELS and y in VOWELS:
+        return 0.2
+    if x in VOWELS or y in VOWELS:
+        return 1.2
+    return 0.45 if frozenset((x, y)) in ALIKE else 1.0
+
+
 def distance(a, b, limit):
     """How differently two sounds were said, from 0 to 1 or more. Vowels count for little."""
     size_a, size_b = _size(a), _size(b)
@@ -67,22 +76,26 @@ def distance(a, b, limit):
     if abs(size_a - size_b) > most:
         return 1.0
     row = [0.0]
-    for c in b:
-        row.append(row[-1] + _weight(c))
-    for i, x in enumerate(a):
-        new = [row[0] + _weight(x)]
+    weights = [_weight(c) for c in b]
+    for w in weights:
+        row.append(row[-1] + w)
+    for x in a:
+        drop = _weight(x)
+        left = low = row[0] + drop
+        new = [left]
         for j, y in enumerate(b):
-            if x == y:
-                swap = 0
-            elif x in VOWELS and y in VOWELS:
-                swap = 0.2
-            elif x in VOWELS or y in VOWELS:
-                swap = 1.2
-            else:
-                swap = 0.45 if frozenset((x, y)) in ALIKE else 1.0
-            new.append(min(row[j] + swap, row[j + 1] + _weight(x), new[j] + _weight(y)))
+            left += weights[j]
+            if row[j + 1] + drop < left:
+                left = row[j + 1] + drop
+            if row[j] < left:  # else no swap can be better
+                swap = row[j] + (0 if x == y else _swap(x, y))
+                if swap < left:
+                    left = swap
+            new.append(left)
+            if left < low:
+                low = left
         row = new
-        if min(row) > most:
+        if low > most:
             return 1.0
     return row[-1] / whole
 
@@ -152,6 +165,7 @@ class Names:
         stems = [re.sub(r"['’]s$", "", w) for w in words]
         common = [plain(w).strip() in ordinary() or w.isdigit() for w in stems]
 
+        @functools.lru_cache(maxsize=None)
         def match(i):
             """The name that starts at word i: (difference, number of words, name)"""
             best = (1.0, 0, None)
@@ -162,7 +176,7 @@ class Names:
                     if re.search(r"[^\s.\-]" if len(words[last]) == 1 else r"[^\s\-]", between) or stems[last] != words[last]:
                         break  # a comma or a full stop: not one name
                 titled = n > 1 and all(w[:1].isupper() for w in words[i:i + n]) and \
-                    bool(re.search(r"[\w,]\s+$", text[:found[i].start()]))  # not the start of a sentence
+                    bool(re.search(r"[\w,]\s+$", text[max(0, found[i].start() - 20):found[i].start()]))  # not the start of a sentence
                 d, name = self._best(tuple(stems[i:i + n]), all(common[i:i + n]), titled)
                 if name and d < best[0]:
                     best = (d, n, name)
