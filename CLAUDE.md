@@ -38,6 +38,7 @@ README, imported here:
   `packaging/` and `.github/workflows/release.yml` build the downloads; a tag like `v1.0.0` publishes them.
 - **Logo:** `assets/logo.png` (the user's picture); `assets/make_icon.py` makes every icon and the website's logo from it.
 - **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.
+  `assets/make_site.py` makes its pictures and sounds of the themes: run it after changing one.
 - **Inside `dictate.py` and the shared files:**
   - `Recorder`: pw-record.
   - `Transcriber`: NVIDIA Parakeet from `models/` via onnx-asr, with Whisper as the fallback.
