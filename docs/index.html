@@ -349,7 +349,7 @@ new IntersectionObserver(e => seen = e[0].isIntersecting).observe(canvas);
 // Holding a key, with the mouse, a finger or the real key
 const SAID = ["See you at seven, I’ll bring the cake.", "Could you send me the notes from today?", "This sentence was spoken, not typed."];
 const ASKED = [["What is the tallest animal?", "The giraffe, up to 5.5 metres."], ["How many bones does a shark have?", "None. Its skeleton is cartilage."]];
-let turn = 0, job = 0, since = 0;
+let turn = 0, job = 0, since = 0, leaving = 0;
 async function write(text, node, mine) {
   for (const word of text.split(/(?<= )/)) {
     if (mine !== job) return;
@@ -364,8 +364,8 @@ function press(ask) {
   if (calm) { gap = 0; power = .6; draw(0); }
 }
 function release() {
-  if (!holding) return;
-  const mine = job, ask = hue === "violet";
+  if (!holding || leaving === job) return;  // letting go of two keys counts once
+  const mine = leaving = job, ask = hue === "violet";
   for (const key of ["key-ask", "key-type"]) $(key).classList.remove("down");
   setTimeout(async () => {  // a quick click still shows the whole movement
     if (mine !== job) return;
