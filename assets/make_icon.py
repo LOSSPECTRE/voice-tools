@@ -43,7 +43,7 @@ sign = mark.crop((round(middle - r), 0, round(middle + r), mark.height))  # for 
 
 tile(mark, 512, 0.86).save(os.path.join(HERE, "icon.png"), optimize=True)
 tile(sign, 128, 0.84).save(os.path.join(HERE, "icon-small.png"), optimize=True)
-tile(sign, 128, 0.84).save(os.path.join(SITE, "icon.png"), optimize=True)
+tile(sign, 128, 0.84).save(os.path.join(SITE, "ragnarok-icon.png"), optimize=True)
 tile(mark, 180, 0.86).save(os.path.join(SITE, "icon-phone.png"), optimize=True)
 logo = sharp(mark, 640)
 Image.merge("LA", (Image.new("L", logo.size, 255), logo)).save(os.path.join(SITE, "logo.png"), optimize=True)
