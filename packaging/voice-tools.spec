@@ -6,7 +6,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 ROOT = os.path.dirname(SPECPATH)
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 datas = [(os.path.join(ROOT, "assets", name), "assets") for name in
          ("icon.png", "sword-red.png", "sword-violet.png", "glow-red.png", "glow-violet.png")]
 datas += [(os.path.join(ROOT, "assets", "fonts"), "assets/fonts"), (os.path.join(ROOT, "assets", "sounds"), "assets/sounds")]
