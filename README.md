@@ -15,8 +15,8 @@ commands point here (see "If you move this folder" at the end).
 | **macOS 14+, Apple chip** (beta) | Open `RagnarokOS-macOS.dmg` from the same page and drag the app to Applications |
 | **macOS 13.4+, Intel chip** | The same with `RagnarokOS-macOS-Intel.dmg`. Rush answers more slowly there |
 
-The first start downloads the speech model (about 620 MB). For the AI, install [Ollama](https://ollama.com) and
-run `ollama pull gemma4:e2b-it-qat`.
+The first time, the control panel opens on its **Guide**. It downloads the speech model (about 620 MB), lets you try
+dictating, and helps you get [Ollama](https://ollama.com) and the AI, ticking off each step by itself.
 
 If you had Voice Tools on a Mac, quit it and delete it from Applications: your settings are kept.
 On Windows and macOS the app sits beside the clock or in the menu bar. **Control panel…** in its menu, or opening the app
@@ -92,8 +92,8 @@ growing downwards. Nothing is typed into your text box.
   so the next questions are answered sooner than the first one. In a hurry? Choose `gemma3:1b-it-qat`
   in the control panel: it is the fastest, but gets more facts wrong.
 - **Pictures:** say "show me a red panda", "show me a picture of a red panda" or "what does a red
-  panda look like?" and the box shows one from Wikipedia or Openverse (free, no account). This is the
-  only part that uses the internet, and only what you want to see is sent. It is off until
+  panda look like?" and the box shows one from Wikipedia or Openverse (free, no account). Only
+  what you want to see is sent. It is off until
   you turn it on: control panel > Ask the AI > Pictures from the internet.
 - Small local models make mistakes. Double-check facts that matter.
 
@@ -118,6 +118,7 @@ The control panel changes most of these for you.
 | `screen_wave` | `true` | The see-through effect over the whole screen when the halves meet; `false` turns it off |
 | `panel_colours` | `theme` | Colours of the control panel: `theme` follows the theme, or the name of another one |
 | `panel_text` | `1.0` | Size of the panel's letters, `0.8` to `1.6` |
+| `update_check` | `true` | Asks GitHub once a day for the newest version and shows it in the control panel. Nothing about you is sent, and nothing is installed by itself |
 | `panel_hotkey` | `ctrl+alt+p` | Opens the control panel; `""` turns it off |
 | `prompt_hotkey` | `leftctrl+rightctrl` | Keys for asking the AI; `""` turns it off |
 | `prompt_action` | `answer` | `answer`: show the answer in the box. `type`: rewrite what you said as a prompt and type it |

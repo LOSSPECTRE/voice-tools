@@ -19,6 +19,8 @@ import urllib.request
 
 import core
 import dictate as d
+import guide
+import updates
 import rush
 import themes
 from dictate import E, GLib, Gdk, GdkPixbuf, Gtk, Pango, cairo
@@ -72,6 +74,8 @@ CSS = """
 #panel scale slider { background: #EDE8F8; border: none; box-shadow: none; }
 #panel scale value { color: #CFC6E6; }
 #panel textview, #panel textview text { background-color: #0E0C12; color: #DAD4E8; }
+#panel entry { background: #0E0C12; color: #F2F0F7; border: 1px solid #4A4260; border-radius: 4px; padding: 8px 10px; box-shadow: none; }
+#panel entry:focus { border-color: #A78BFA; }
 #panel textview { border: 1px solid #332D42; }
 #panel .bar { background-color: #1F1830; border-top: 1px solid #5A4594; padding: 10px 18px; }
 #panel .bar.problem { background-color: #33240F; border-top-color: #FBBF5C; }
@@ -330,7 +334,7 @@ class Panel(Gtk.ApplicationWindow):
         self.cfg = copy.deepcopy(self.saved)
         self.theme = self.look = self.art = self.banner = None
         self.text = 1
-        self.pulling = None
+        self.pulling = self.pulled = None  # a download of an AI model, and how much of it is here
         self._dress()
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
@@ -346,7 +350,7 @@ class Panel(Gtk.ApplicationWindow):
         side.set_size_request(190, -1)
         for name, build in (("Overview", self._overview), ("Look and sound", self._look),
                             ("Dictation", self._dictation), ("Ask the AI", self._ai), ("Keys", self._keys),
-                            ("Activity", self._activity)):
+                            ("Activity", self._activity), ("Guide", self._guide)):
             row = Gtk.ListBoxRow()
             row.add(Gtk.Label(label=name, xalign=0))
             row.page = name
@@ -569,6 +573,14 @@ class Panel(Gtk.ApplicationWindow):
         name.set_halign(Gtk.Align.CENTER)
         page.pack_start(name, False, False, 0)
 
+        self.news_box = self._group(page)
+        self.news = self._label("", "why")
+        words = self._row(self.news_box, "", None, self._button("Download", lambda: Gtk.show_uri_on_window(
+            self, updates.PAGE, Gdk.CURRENT_TIME), main=True)).get_children()[0].get_children()[0]
+        self.news_title = words.get_children()[0]
+        words.pack_start(self.news, False, False, 0)
+        self.news_box.show_all()
+        self.news_box.set_no_show_all(True)
         g = self._group(page)
         self.state = self._label("", "state")
         self.state_why = self._label("", "why")
@@ -583,11 +595,15 @@ class Panel(Gtk.ApplicationWindow):
         words.pack_start(self.state_why, False, False, 0)
 
         self.ai_state = self._label("Looking for Ollama\u2026", "why")
-        self._row(g, "AI model", None, self.ai_state)
+        self.setup_btn = self._button("Set up", self.show_guide, main=True)
+        self.setup_btn.set_no_show_all(True)
+        self._row(g, "AI model", None, self.ai_state, self.setup_btn)
         login = Gtk.Switch()
         login.set_active(starts_at_login())
         login.connect("notify::active", lambda *_: self._login(login))
         self._row(g, "Start when I log in", "Dictation is then always ready. Applies at once.", login)
+        self._row(g, f"Tell me about new versions (this is {updates.VERSION})",
+                  "Once a day it asks GitHub for the newest version number. Nothing about you is sent.", self._switch("update_check"))
         g = self._group(page)
         self._row(g, "Try it out", "Shows the current settings, also before you save them. Nothing is recorded.",
                   self._button("Dictating", self._preview_listening),
@@ -745,6 +761,106 @@ class Panel(Gtk.ApplicationWindow):
             getattr(self.log_view, f"set_{edge}_margin")(10)
         page.pack_start(self.log_view, True, True, 0)
 
+    def _guide(self, page):
+        top, figure = Gtk.Box(), Gtk.DrawingArea()
+        figure.set_size_request(64, 52)
+        figure.connect("draw", self._draw_rush)
+        top.pack_start(self._label("Guide", "heading"), True, True, 0)
+        top.pack_end(figure, False, False, 0)
+        page.pack_start(top, False, False, 0)
+        self.guide_words = self._label("", "why")
+        page.pack_start(self.guide_words, False, False, 0)
+        self.guide_box, self.guide_rows, self.guide_now = self._group(page), {}, None
+        self.looking = False
+        self.practice = Gtk.Entry(placeholder_text="Your words appear here")
+        page.pack_start(self._label("Once a day, Ragnarok OS asks GitHub whether there is a new version. Nothing about you is sent, and you can switch it off on the Overview page.", "why"), False, False, 0)
+        self.speech = core.Transcriber(self.saved)  # only to see how much of its model is here
+
+    def show_guide(self):
+        self.side.select_row(self.side.get_row_at_index(6))
+
+    def _guide_row(self, key):
+        mark, title, why = self._label("", "state", wrap=False), self._label("", "what"), self._label("", "why")
+        mark.set_size_request(24, -1)
+        mark.set_valign(Gtk.Align.START)
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        row.get_style_context().add_class("row")
+        if not self.guide_rows:
+            row.get_style_context().add_class("first")
+        line, words = Gtk.Box(spacing=10), Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        words.pack_start(title, False, False, 0)
+        words.pack_start(why, False, False, 0)
+        line.pack_start(mark, False, False, 0)
+        line.pack_start(words, True, True, 0)
+        buttons = [self._button("", lambda i=i: self._guide_do(key, i)) for i in (0, 1)]
+        for b in buttons:
+            line.pack_start(b, False, False, 0)
+        bar = Gtk.ProgressBar()
+        row.pack_start(line, False, False, 0)
+        row.pack_start(bar, False, False, 0)
+        if key == "dictate":
+            row.pack_start(self.practice, False, False, 0)
+        row.show_all()
+        self.guide_box.pack_start(row, False, False, 0)
+        self.guide_rows[key] = mark, title, why, buttons, bar
+
+    def _guide_do(self, key, i):
+        action = next(s for s in self.guide_now if s["key"] == key)["buttons"][i][1]
+        if action == "start":
+            self._control("start")
+        elif action == "get ollama":
+            Gtk.show_uri_on_window(self, guide.PAGE, Gdk.CURRENT_TIME)
+        elif action == "stop":
+            self._pull()
+        elif action.startswith("download"):
+            best = core.MODELS[0][0]
+            self._pull(guide.SMALL if action.endswith("small") else
+                       self.saved["prompt_model"] if self.saved["prompt_model"] in dict(m[:2] for m in core.MODELS) else best)
+        self._show_guide()
+
+    def _show_guide(self):
+        """Looks at everything again and shows it."""
+        running, part = is_running(), None
+        ready = running and is_ready()
+        if running and not ready and self.saved["engine"] == "parakeet":
+            part = self.speech.progress()
+            part = part if part < 1 else None
+        speech = (ready, "It is on this computer and turns your voice into text without internet." if ready else
+                  f"It arrives by itself: {part:.0%} of about 620 MB. Only this once." if part is not None else
+                  "Loading it takes a few seconds." if running or self.working else "Dictation is off.",
+                  part, () if running or self.working else (("Start", "start"),))
+        spoke, asked = guide.seen(LOG)
+        self.guide_now = guide.steps(self.saved, speech, spoke, asked, self.installed, self.pulled if self.pulling else None,
+                                     label=d.hotkey_label)
+        self.guide_words.set_text(guide.summary(self.guide_now))
+        now = next((s["key"] for s in self.guide_now if not s["done"]), None)
+        for s in self.guide_now:
+            if s["key"] not in self.guide_rows:
+                self._guide_row(s["key"])
+            mark, title, why, buttons, bar = self.guide_rows[s["key"]]
+            colour, sign = ("#6EDC95", "\u2713") if s["done"] else ("#FBBF5C", "\u25c6") if s["key"] == now else ("#8F889F", "\u25c7")
+            mark.set_markup(f'<span foreground="{colour}">{sign}</span>')
+            title.set_text(s["title"])
+            why.set_text(s["why"])
+            for i, b in enumerate(buttons):
+                b.set_visible(i < len(s["buttons"]))
+                if i < len(s["buttons"]):
+                    b.set_label(s["buttons"][i][0])
+                    ctx = b.get_style_context()
+                    (ctx.add_class if i == 0 and s["buttons"][i][1] != "stop" else ctx.remove_class)("main")
+            bar.set_visible(s["part"] is not None)
+            bar.set_fraction(s["part"] or 0)
+        if not self.looking and not self.pulling and any(s["key"] in ("ollama", "model") and not s["done"] for s in self.guide_now):
+            self.looking = True  # until Ollama and its model are there
+
+            def look():
+                try:
+                    if ollama_models(self.cfg["ollama_url"]) != self.installed:
+                        self._find_models()
+                finally:
+                    self.looking = False
+            threading.Thread(target=look, daemon=True).start()
+
     def _draw_rush(self, widget, cr):
         figure = rush.Rush(self.theme.rush)
         figure.step(1, "done", rush.CHEER, still=True)
@@ -897,6 +1013,11 @@ class Panel(Gtk.ApplicationWindow):
             else ("#8F889F", "Dictation is off", "Your keys do nothing until you start it."))
         self.state.set_markup(f'<span foreground="{colour}">\u25c6</span>  {d.esc(text)}')
         self.state_why.set_text(why)
+        found = updates.newer(self.cfg)
+        self.news_box.set_visible(bool(found))
+        if found:
+            self.news_title.set_text(f"Version {found[0]} is out")
+            self.news.set_text(found[1] or "The website has the new version for you.")
         self.start_btn.set_visible(not running)
         self.stop_btn.set_visible(running)
         self.restart_btn.set_visible(running)
@@ -907,6 +1028,8 @@ class Panel(Gtk.ApplicationWindow):
             buf = self.log_view.get_buffer()
             if text != buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True):
                 buf.set_text(text)
+        elif self.pages.get_visible_child_name() == "Guide":
+            self._show_guide()
         return True
 
     def _login(self, switch):
@@ -926,6 +1049,7 @@ class Panel(Gtk.ApplicationWindow):
             else:
                 self.ai_state.set_text(f"{self.saved['prompt_model']} \u00b7 ready, on this laptop")
             self.installed = found
+            self.setup_btn.set_visible(self.saved["prompt_model"] not in (found or []))
             self.filling = True
             self._show_models()
             self.filling = False
@@ -957,17 +1081,19 @@ class Panel(Gtk.ApplicationWindow):
                 self.model_why.set_text("It has to be downloaded once. Then it works offline." if missing else
                                         "Smaller is faster, bigger is smarter.")
 
-    def _pull(self):
+    def _pull(self, name=None):
+        """Downloads this AI model and uses it from then on, or the one that is chosen. During a download it stops that."""
         if self.pulling:
             self.pulling.cancel()
             return
-        name, stream = self.cfg["prompt_model"], d.Stream()
-        self.pulling = stream
+        use, name, stream = bool(name), name or self.cfg["prompt_model"], d.Stream()
+        self.pulling, self.pulled = stream, 0
         self.pull_bar.set_fraction(0)
         self.model_why.set_text(f"Downloading {name}\u2026")
         self._offer()
 
         def part(x):
+            self.pulled = x
             self.pull_bar.set_fraction(min(1, x))
             self.model_why.set_text(f"Downloading {name}\u2026 {x:.0%}")
             return False
@@ -979,6 +1105,8 @@ class Panel(Gtk.ApplicationWindow):
                 self._say("The download failed. Is Ollama running, and is there internet and room on the disk?", problem=True)
             elif done:
                 self._say(f"{name} is ready.", passing=True)
+                if use and name != self.saved["prompt_model"]:
+                    self._use_model(name)
             threading.Thread(target=self._find_models, daemon=True).start()
             return False
 
@@ -991,6 +1119,17 @@ class Panel(Gtk.ApplicationWindow):
                 d.log.warning("model download failed: %s", err)
             GLib.idle_add(finish, done, problem)
         threading.Thread(target=work, daemon=True).start()
+
+    def _use_model(self, name):
+        """Saves only this. Other changes keep waiting for the user."""
+        try:
+            write_config({"prompt_model": name})
+        except OSError as err:
+            self._say(f"Could not save: {err.strerror}", problem=True)
+            return
+        self.saved["prompt_model"] = self.cfg["prompt_model"] = name
+        if is_running():
+            self._control("restart")
 
     # ----- trying it out
 
@@ -1036,17 +1175,21 @@ class Panel(Gtk.ApplicationWindow):
 class PanelApp(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="local.voicetools.Panel", flags=Gio.ApplicationFlags.FLAGS_NONE)
-        self.window = None
+        self.window, self.guide = None, False
 
     def do_activate(self):  # a second start only brings the open window to the front
         if self.window is None:
             self.window = Panel(self)
             self.window.show_all()
             self.window._refresh()
+            if self.guide:
+                self.window.show_guide()
             self.window.connect("destroy", lambda *_: setattr(self, "window", None))
         self.window.present_with_time(Gdk.CURRENT_TIME)
 
 
 if __name__ == "__main__":
     GLib.set_prgname("voice-tools-panel")
-    sys.exit(PanelApp().run(sys.argv))
+    program = PanelApp()
+    program.guide = "guide" in sys.argv[1:]
+    sys.exit(program.run(sys.argv[:1]))

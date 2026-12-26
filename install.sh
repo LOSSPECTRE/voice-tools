@@ -10,6 +10,8 @@ DIR="$PWD"
 if [ "$(id -u)" -eq 0 ]; then echo "Please run this without sudo:  ./install.sh"; exit 1; fi
 if ! command -v apt-get >/dev/null; then echo "This installer is made for Ubuntu 24.04."; exit 1; fi
 
+first=guide  # what the control panel shows: the guide if this is the first time
+[ ! -f config.json ] || first=
 missing=()
 for p in python3-venv python3-gi python3-gi-cairo python3-pil gir1.2-gtk-3.0 pipewire-bin; do
     dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || missing+=("$p")
@@ -45,9 +47,9 @@ echo "4/4  Letting dictation read the hotkey and type"
 [ -f /etc/udev/rules.d/71-voice-tools-dictation.rules ] || sudo bash setup-permissions.sh
 
 if [ "${1:-}" != "--no-start" ]; then
-    ./dictation start
-    ./dictation panel
+    ./dictation restart
+    ./dictation panel $first
 fi
 echo
 echo "Done. Hold Right Ctrl and speak. The first start downloads the speech model (about 620 MB)."
-command -v ollama >/dev/null || echo "To ask Rush questions, install Ollama from https://ollama.com and run:  ollama pull gemma4:e2b-it-qat"
+echo "The Guide in the control panel (Ctrl + Alt + P) shows every step, also how to ask Rush questions."

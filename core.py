@@ -87,6 +87,8 @@ DEFAULTS = {
     # The control panel: colours of the "theme", or of the theme with this name; size of its letters (1 is normal)
     "panel_colours": "theme",
     "panel_text": 1.0,
+    # Ask GitHub once a day for the newest version, and show it in the control panel (updates.py)
+    "update_check": True,
 
     # AI mode: hold these keys instead and ask a question out loud. A local AI model
     # in Ollama answers it in a small box on screen. "" turns the mode off.
@@ -100,14 +102,14 @@ DEFAULTS = {
     "answer_instructions": (
         "You are a helpful assistant. The user asked this out loud and speech recognition wrote it "
         "down, so it may contain small mistakes: answer what they most likely meant. Start with the "
-        "direct answer, then give only the most useful details. Keep it short, about 120 words at "
-        "most, unless they ask for more. You may use short bullet lists, **bold** for key words "
+        "direct answer. Use one to three short sentences, about 40 words, unless they ask for more "
+        "or for a list, steps or a text. You may use short bullet lists, **bold** for key words "
         "and `code` for commands."),
     # Where the answer box opens: "center", or its top-right corner in pixels from the right edge
     # and the top of the screen, e.g. {"right": 143, "top": 452}. It grows downwards.
     "answer_box_position": "center",
     # "Show me a picture of ..." fetches one from Wikipedia or Openverse and shows it in the box.
-    # This is the only thing that uses the internet: what you want to see is sent to them.
+    # What you want to see is sent to them, nothing else.
     "web_pictures": False,
     # Used by "type": how to rewrite what you said
     "prompt_instructions": (
@@ -363,7 +365,8 @@ class Ollama:
     def preload(self):
         """Load the model while the user is still speaking, so the answer starts sooner. The context size must be the
         one the question uses, or Ollama loads the model all over again. A model that was not loaded yet also reads its
-        instructions now; a loaded one still remembers them, and the chat so far."""
+        instructions now; a loaded one still remembers them, and the chat so far. Nothing may follow the instructions here:
+        with even a "Hi" after them, Gemma can't use what it has read and starts again."""
         try:
             body = {"model": self.ready_model(), "stream": False, "think": False,
                     "keep_alive": self.cfg["prompt_keep_alive"], "options": {"num_ctx": self.CONTEXT, "num_predict": 1}}
@@ -371,8 +374,7 @@ class Ollama:
                 self._call("POST", "/api/generate", body, 120)
             else:
                 system = self.instructions() if self.cfg["prompt_action"] == "answer" else self.cfg["prompt_instructions"]
-                self._call("POST", "/api/chat", {**body, "messages": [{"role": "system", "content": system},
-                                                                      {"role": "user", "content": "Hi"}]}, 120)
+                self._call("POST", "/api/chat", {**body, "messages": [{"role": "system", "content": system}]}, 120)
         except Exception as err:
             log.warning("could not preload %s: %s", self.model, err)
 
@@ -554,9 +556,9 @@ class Answers:
         """What to do when the AI can't be reached."""
         there = self.ollama.models()
         if there is None:
-            return "Ollama, the free program that runs it, isn't running. If you don't have it yet, get it from ollama.com."
+            return "Ollama, the free program that runs it, isn't running. The Guide in the control panel helps you get it."
         if self.ollama.ready_model() not in there:
-            return "Its model isn't installed yet. Open the control panel, go to Ask the AI and click Download."
+            return "Its model isn't installed yet. The Guide in the control panel downloads it."
         return "It may need more free memory. Close a few big programs, then ask again."
 
     def _find_picture(self, gen, wanted, stream, sure=True):

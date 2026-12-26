@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
     branches: [main]
-    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", "tests/test_desktop_panel.py", "tests/test_names.py", "tests/test_ollama.py", "tests/check_mac.py", ".github/workflows/release.yml"]
+    paths: ["*.py", "requirements*.txt", "install.sh", "packaging/**", "assets/**", "tests/test_desktop.py", "tests/test_desktop_panel.py", "tests/test_names.py", "tests/test_ollama.py", "tests/test_updates.py", "tests/check_mac.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -57,6 +57,7 @@ jobs:
       - run: python tests/test_desktop_panel.py 2>&1 | tee -a log.txt
       - run: python tests/test_names.py 2>&1 | tee -a log.txt
       - run: python tests/test_ollama.py 2>&1 | tee -a log.txt
+      - run: python tests/test_updates.py 2>&1 | tee -a log.txt
       - name: Real keys and typing on the Mac
         if: runner.os == 'macOS'
         run: python tests/check_mac.py 2>&1 | tee -a log.txt
@@ -113,9 +114,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" RagnarokOS-* --repo "$GITHUB_REPOSITORY" --title "Ragnarok OS $GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" RagnarokOS-* --repo "$GITHUB_REPOSITORY" --title "Ragnarok OS $GITHUB_REF_NAME" --notes-file source/packaging/whats-new.md
         env:
           GH_TOKEN: ${{ github.token }}

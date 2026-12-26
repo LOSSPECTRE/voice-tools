@@ -20,8 +20,8 @@ import time
 
 import cairo
 import certifi
-from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon, QImage,
+from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon, QImage,
                            QImageReader, QLinearGradient, QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
@@ -35,6 +35,7 @@ import rush
 import system
 from core import DATA, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber, clean_prompt, log
 import themes
+import updates
 from qtdraw import paint_cairo, sword_art
 from screens import ScreenArt
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease
@@ -1185,6 +1186,8 @@ class App(Answers, QObject):
             line.setEnabled(False)
         menu.addSeparator()
         self.panel_line = menu.addAction("Control panel\u2026", self.open_panel)
+        self.update_line = menu.addAction("", lambda: QDesktopServices.openUrl(QUrl(updates.PAGE)))
+        self.update_line.setVisible(False)
         menu.addSeparator()
         self.switches = {}
 
@@ -1243,6 +1246,10 @@ class App(Answers, QObject):
     def _look_around(self):
         """Every second."""
         self.state.setText(self.status()[1])
+        found = updates.newer(self.cfg)
+        self.update_line.setVisible(bool(found))
+        if found:
+            self.update_line.setText(f"Get version {found[0]}\u2026")
         if self.transcriber.downloading and not self.told:
             self.told = True
             self.tray.showMessage("Ragnarok OS", "Downloading the speech model (about 620 MB). This happens only once.")
@@ -1258,12 +1265,14 @@ class App(Answers, QObject):
         self.watch.start()
         self.keys.start()
         self.shortcuts.start()
+        updates.watch(self.cfg)
         QTimer.singleShot(0, self._started)
 
     def _started(self):
         self.reopened = system.on_reopen(self.open_panel)
         if self.first_start:
             self.open_panel()
+            self.panel.show_guide()
 
 
 def check():

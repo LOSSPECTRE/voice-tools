@@ -1,12 +1,13 @@
 # Builds the macOS and Windows app:  pyinstaller packaging/voice-tools.spec
 import os
 import platform
+import re
 import sys
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 ROOT = os.path.dirname(SPECPATH)
-VERSION = "1.5.1"
+VERSION = re.search(r'^VERSION = "([\d.]+)"', open(os.path.join(ROOT, "updates.py"), encoding="utf-8").read(), re.M).group(1)
 datas = [(os.path.join(ROOT, "assets", name), "assets") for name in
          ("icon.png", "icon-small.png", "logo.png", "sword-red.png", "sword-violet.png", "glow-red.png", "glow-violet.png",
           *(item + end for item in ("dragon", "book", "whale", "crown", "yinyang", "kabuto", "kaizen") for end in (".png", "-glow.png")))]

@@ -50,6 +50,7 @@ import rush  # noqa: E402
 from core import (DATA, DEFAULTS, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber,  # noqa: E402,F401
                   clean_prompt, load_config, log, log_audio_stats, md_to_plain, save_wav)
 import themes  # noqa: E402
+import updates  # noqa: E402
 import swordart  # noqa: E402
 from screens import ScreenArt  # noqa: E402
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease  # noqa: E402,F401
@@ -2163,6 +2164,7 @@ class App(Answers):
 
     def run(self):
         threading.Thread(target=self.transcriber.load, daemon=True).start()
+        updates.watch(self.cfg)
         self.hotkey.scan()
         self.hotkey.start()
         if self.hotkey.has_keyboard and self.typer:

@@ -11,17 +11,19 @@ import threading
 import time
 
 import cairo
-from PySide6.QtCore import (QEasingCurve, QSize, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, QVariantAnimation,
+from PySide6.QtCore import (QEasingCurve, QUrl, QSize, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, QVariantAnimation,
                             Signal)
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
-                               QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
+                               QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
 import core
+import guide
 import rush
 import system
 import themes
+import updates
 from qtdraw import paint_cairo, sword_art
 from sparks import Sparks
 from swordart import SwordArt
@@ -75,6 +77,8 @@ QSlider::handle:horizontal { background: #EDE8F8; width: 16px; height: 16px; mar
 QSlider::handle:horizontal:hover { background: white; }
 QPlainTextEdit { background: #0E0C12; color: #DAD4E8; border: 1px solid #332D42; border-radius: 5px; padding: 6px;
                  font-size: 13px; selection-background-color: #6D4FC4; }
+QLineEdit { background: #0E0C12; color: #F2F0F7; border: 1px solid #4A4260; border-radius: 5px; padding: 8px; font-size: 15px; }
+QLineEdit:focus { border-color: #A78BFA; }
 QPlainTextEdit:focus { border-color: #6D4FC4; }
 #log { font-family: Menlo, Consolas, monospace; font-size: 12px; }
 #bar { background: #1F1830; border-top: 1px solid #5A4594; }
@@ -405,7 +409,7 @@ class RushView(QWidget):
 # --------------------------------------------------------------------------- window
 
 class Panel(QWidget):
-    PAGES = "Overview", "Look and sound", "Dictation", "Ask the AI", "Keys", "Activity"
+    PAGES = "Overview", "Look and sound", "Dictation", "Ask the AI", "Keys", "Activity", "Guide"
 
     def __init__(self, app):
         super().__init__()
@@ -420,7 +424,7 @@ class Panel(QWidget):
         self.cfg = copy.deepcopy(self.saved)
         self.theme = self.look = self.banner = None
         self.text = 1
-        self.pulling = None   # the download of an AI model
+        self.pulling = self.pulled = None  # the download of an AI model, and how much of it is here
         self.refreshers = []  # put the settings back on screen after Undo
         self.filling = False
         self.capture = None   # the "press keys" that is waiting
@@ -429,7 +433,7 @@ class Panel(QWidget):
 
         self.pages = Pages()
         self.pages.setObjectName("pages")
-        for build in (self._overview, self._look, self._dictation, self._ai, self._keys, self._activity):
+        for build in (self._overview, self._look, self._dictation, self._ai, self._keys, self._activity, self._guide):
             page = QWidget()
             page.setObjectName("page")
             column = QVBoxLayout(page)
@@ -492,7 +496,7 @@ class Panel(QWidget):
         if theme == self.theme:
             return
         self.theme = theme
-        for figure in (self.rush, self.figure):
+        for figure in (self.rush, self.figure, self.guide_rush):
             figure.rush.wear(theme.rush)
         if self.banner:
             self.banner.wear(theme)
@@ -692,6 +696,10 @@ class Panel(QWidget):
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         page.addWidget(name)
 
+        self.news_title, self.news = self._label(""), self._label("", "why")
+        self.news_box = self._row(self._group(page), self.news_title, self.news, self._button(
+            "Download", lambda: QDesktopServices.openUrl(QUrl(updates.PAGE)), main=True)).parentWidget()
+        self.news_box.hide()
         g = self._group(page)
         self.state, self.state_why = self._label("", "state"), self._label("", "why")
         self.state.setTextFormat(Qt.TextFormat.RichText)
@@ -705,12 +713,16 @@ class Panel(QWidget):
             self.allow_btn = self._button("Allow\u2026", lambda: system.open_privacy(self.missing), main=True)
             self._row(g, "Permission from macOS", self.allowed, self.allow_btn)
         self.ai_state = self._label("Looking for Ollama\u2026", "why")
-        self._row(g, "AI model", self.ai_state, self._button("Choose", lambda: self.side.group.button(3).click()))
+        self.setup_btn = self._button("Choose", lambda: self.show_guide() if self.setup_btn.text() == "Set up" else
+                                      self.side.group.button(3).click())
+        self._row(g, "AI model", self.ai_state, self.setup_btn)
         if getattr(sys, "frozen", False):
             login = Switch()
             login.toggled.connect(lambda on: self.filling or self._login(on))
             self._fill(lambda: login.setChecked(system.starts_at_login()))
             self._row(g, "Start when I log in", "Dictation is then always ready. Applies at once.", login)
+        self._row(g, f"Tell me about new versions (this is {updates.VERSION})",
+                  "Once a day it asks GitHub for the newest version number. Nothing about you is sent.", self._switch("update_check"))
         g = self._group(page)
         self._row(g, "Try it out", "Shows the current settings, also before you save them. Nothing is recorded.",
                   self._button("Dictating", self._preview_listening),
@@ -852,6 +864,96 @@ class Panel(QWidget):
 
     # ----- choosing keys by pressing them
 
+    def _guide(self, page):
+        self.guide_rush = RushView()
+        self.guide_box = self._group(page, "Guide", self.guide_rush)
+        self.guide_words = self._label("", "why")
+        self.guide_words.setContentsMargins(0, 0, 0, 12)
+        page.insertWidget(1, self.guide_words)
+        self.guide_rows, self.guide_now, self.looking = {}, [], False
+        page.addWidget(self._label("Once a day, Ragnarok OS asks GitHub whether there is a new version. Nothing about you is sent, and you can switch it off on the Overview page.", "why"))
+        self.practice = QLineEdit()
+        self.practice.setPlaceholderText("Your words appear here")
+
+    def show_guide(self):
+        self.side.group.button(self.PAGES.index("Guide")).click()
+
+    def _guide_row(self, key):
+        mark, title, why = self._label("", "state"), self._label(""), self._label("", "why")
+        mark.setTextFormat(Qt.TextFormat.RichText)
+        mark.setFixedWidth(22)
+        buttons = [self._button("", lambda i=i: self._guide_do(key, i), main=not i) for i in (0, 1)]
+        below = QWidget()
+        column = QVBoxLayout(below)
+        column.setContentsMargins(0, 0, 0, 0)
+        bar = Progress()
+        column.addWidget(bar)
+        if key == "dictate":
+            column.addWidget(self.practice)
+        row = self._row(self.guide_box, title, why, *buttons, below=below)
+        row.layout().itemAt(0).layout().insertWidget(0, mark, 0, Qt.AlignmentFlag.AlignTop)
+        self.guide_rows[key] = mark, title, why, buttons, bar, below
+
+    def _guide_do(self, key, i):
+        action = next(s for s in self.guide_now if s["key"] == key)["buttons"][i][1]
+        if action == "again":
+            self.app.load_model()
+        elif action == "resume":
+            self._pause(False)
+        elif action == "allow":
+            system.open_privacy(self.missing)
+        elif action == "get ollama":
+            QDesktopServices.openUrl(QUrl(guide.PAGE))
+        elif action == "start ollama":
+            guide.open_ollama()
+        elif action == "stop":
+            self._pull()
+        elif action.startswith("download"):
+            known = [m[0] for m in core.MODELS]
+            chosen = self.saved["prompt_model"]
+            self._pull(guide.SMALL if action.endswith("small") else chosen if chosen in known else known[0])
+        self._show_guide()
+
+    def _show_guide(self):
+        """Looks at everything again and shows it."""
+        speech, (kind, words, more) = self.app.transcriber, self.app.status()
+        here = speech.ready.is_set() and speech.model is not None and kind != "off"
+        state = (here, "It is on this computer and turns your voice into text without internet." if here else f"{words}. {more}",
+                 speech.progress() if speech.downloading else None,
+                 (("Resume", "resume"),) if kind == "off" else
+                 (("Try again", "again"),) if speech.ready.is_set() and speech.model is None else ())
+        spoke, asked = guide.seen(os.path.join(core.DATA, "voice-tools.log"))
+        self.guide_now = guide.steps(
+            self.saved, state, spoke, asked, self.models, self.pulled if self.pulling else None,
+            allow=(not self.missing, self.allowed.text()) if system.MAC else None, label=system.label)
+        self.guide_words.setText(guide.summary(self.guide_now))
+        now = next((s["key"] for s in self.guide_now if not s["done"]), None)
+        self.guide_rush.feel("write" if now else "done")
+        for s in self.guide_now:
+            if s["key"] not in self.guide_rows:
+                self._guide_row(s["key"])
+            mark, title, why, buttons, bar, below = self.guide_rows[s["key"]]
+            colour, sign = (GREEN, "\u2713") if s["done"] else (AMBER, "\u25c6") if s["key"] == now else (GREY, "\u25c7")
+            mark.setText(f'<span style="color: {colour}">{sign}</span>')
+            title.setText(s["title"])
+            why.setText(s["why"])
+            for i, b in enumerate(buttons):
+                b.setVisible(i < len(s["buttons"]))
+                if i < len(s["buttons"]):
+                    b.setText(s["buttons"][i][0])
+                    b.setAccessibleName(s["title"] + ": " + b.text())
+            bar.setVisible(s["part"] is not None)
+            bar.part = s["part"] or 0
+            below.setVisible(s["key"] == "dictate" or s["part"] is not None)
+        if not self.looking and not self.pulling and any(s["key"] in ("ollama", "model") and not s["done"] for s in self.guide_now):
+            self.looking = True  # until Ollama and its model are there
+
+            def looked(found):
+                self.looking = False
+                if found != self.models:
+                    self._find_models()
+            threading.Thread(target=lambda: self.app.ui(looked, self.app.ollama.models()), daemon=True).start()
+
     def _capture_button(self, key, presets):
         b = self._button("Press keys\u2026", lambda: self._start_capture(key, presets, b))
         b.setMinimumWidth(112)
@@ -988,6 +1090,11 @@ class Panel(QWidget):
         colour = {"ready": GREEN, "off": GREY}.get(kind, AMBER)
         self.state.setText(f'<span style="color: {colour}">\u25c6</span>&nbsp; {words}')
         self.state_why.setText(more)
+        found = updates.newer(self.cfg)
+        self.news_box.setVisible(bool(found))
+        if found:
+            self.news_title.setText(f"Version {found[0]} is out")
+            self.news.setText(found[1] or "The website has the new version for you.")
         self.pause_btn.setVisible(kind == "ready")
         self.resume_btn.setVisible(kind == "off")
         speech = self.app.transcriber
@@ -1009,6 +1116,8 @@ class Panel(QWidget):
                 "Keys, typing and the microphone are allowed.")
         if self.pages.currentIndex() == self.PAGES.index("Activity"):
             self._show_log()
+        elif self.pages.currentIndex() == self.PAGES.index("Guide"):
+            self._show_guide()
 
     def _show_log(self):
         try:
@@ -1039,6 +1148,7 @@ class Panel(QWidget):
                      f"{model} is not installed yet" if found is not None else
                      "Ollama is not running, so the AI can't answer")
             self.ai_state.setText(state)
+            self.setup_btn.setText("Choose" if there else "Set up")
             self.filling = True
             self._show_models()
             self.filling = False
@@ -1070,17 +1180,19 @@ class Panel(QWidget):
                                    "Not installed yet. Download it once, then it works offline." if missing else
                                    "Smaller is faster, bigger is smarter.")
 
-    def _pull(self):
+    def _pull(self, name=None):
+        """Downloads this AI model and uses it from then on, or the one that is chosen. During a download it stops that."""
         if self.pulling:
             self.pulling.cancel()
             return
-        name, stream = self.cfg["prompt_model"], core.Stream()
+        use, name, stream = bool(name), name or self.cfg["prompt_model"], core.Stream()
+        self.pulled = 0
         self.pulling, self.pull_bar.part, self.pull_bar.shown = stream, 0, 0
         self.model_why.setText(f"Downloading {name}\u2026")
         self._offer()
 
         def part(x):
-            self.pull_bar.part = x
+            self.pull_bar.part = self.pulled = x
             if self.pulling:
                 self.model_why.setText(f"Downloading {name}\u2026 {x:.0%}")
 
@@ -1091,6 +1203,11 @@ class Panel(QWidget):
                 self._say("The download failed. Is Ollama running, and is there internet and room on the disk?", problem=True)
             elif done:
                 self._say(f"{name} is ready.")
+                if use and name != self.saved["prompt_model"]:
+                    try:
+                        self.app.save({"prompt_model": name})  # only this: other changes keep waiting for the user
+                    except OSError as err:
+                        self._say(f"Could not save: {err.strerror}", problem=True)
             self._find_models()
 
         def work():

@@ -58,6 +58,6 @@ for action in "answer", "type":
         o.answer("Hi", None, core.Stream()) if action == "answer" else o.rewrite("Hi", lambda n: None)
     ok(f"{action}: the model is loaded once for two questions", len(loads) == 1)
     ok(f"{action}: a fresh model reads the same instructions the question brings",
-       asked[0][1]["messages"][0] == asked[1][1]["messages"][0])
+       asked[0][1]["messages"] == asked[1][1]["messages"][:1])
     ok(f"{action}: a loaded model keeps the chat it remembers", asked[2][0] == "/api/generate" and "prompt" not in asked[2][1])
 sys.exit(bool(bad))

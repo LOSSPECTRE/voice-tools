@@ -109,6 +109,16 @@ def pages():
     ok("it says that dictation is ready",
        "Dictation is ready" in p.state.text() and p.state_why.text() == f"Hold {system.label('rightctrl')} and speak.")
     ok("it knows the AI models", "ready" in p.ai_state.text() and p.model_box.count() == 2 + sum(m[0] not in installed[0] for m in core.MODELS))
+    import updates
+    line = app.update_line
+    ok("no news, no notice", p.news_box.isHidden() and not line.isVisible())
+    with open(updates.FILE, "w") as f:
+        json.dump({"checked": time.time(), "version": "99.0.1", "news": "Rush answers <b>sooner</b>."}, f)
+    p._refresh(); app._look_around()
+    ok("a newer version is shown", not p.news_box.isHidden() and "99.0.1" in p.news_title.text() and "99.0.1" in line.text() and line.isVisible())
+    pump(1.5 if OUT else 0); shot(p, "news")
+    p._set("update_check", False); p._refresh(); ok("not when it is switched off", p.news_box.isHidden()); p._undo()
+    os.remove(updates.FILE)
     pump(1.5 if OUT else 0)
     for i, page in enumerate(p.PAGES):
         p.side.group.button(i).click(); pump(1.0 if OUT else 0.3)
@@ -117,7 +127,7 @@ def pages():
     p.close()
     os.remove(desktop.CONFIG)
     new = desktop.App(); new._started()
-    ok("the very first start opens the panel", new.first_start and new.panel.isVisible())
+    ok("the very first start opens the panel", new.first_start and new.panel.isVisible() and new.panel.PAGES[new.panel.pages.currentIndex()] == "Guide")
     new.panel.close()
 
 
@@ -299,7 +309,50 @@ def trying_it_out():
     ok("with the changes that were not saved", p._changes() == {"listening_style": "pill", "sound_volume": 0.5})
 
 
-PARTS = pages, saving, choosing_keys, what_the_first_version_ignored, models, trying_it_out
+def the_guide():
+    os.remove(desktop.CONFIG) if os.path.exists(desktop.CONFIG) else None
+    import guide
+    program = [None]; guide.ollama_program = lambda: program[0]
+    guide.memory, guide.room = lambda: 16.0, lambda: 50.0
+    installed[0] = None
+    app = desktop.App(); mic = app.recorder = app.popup.recorder = Microphone()
+    app.run(); pump(2, lambda: app.panel and "is ready" in app.panel.state.text()); p = app.panel
+    log = os.path.join(core.DATA, "voice-tools.log")
+    tell = lambda line: open(log, "a").write("2026-12-26 10:00:00,000 INFO " + line + "\n")  # noqa: E731
+    row = lambda key: next(s for s in p.guide_now if s["key"] == key)  # noqa: E731
+    pump(2, lambda: row("speech")["done"] and p.setup_btn.text() == "Set up")
+    ok("the very first start opens the guide", p.PAGES[p.pages.currentIndex()] == "Guide" and row("speech")["done"] and not row("dictate")["done"])
+    ok("without Ollama it says how to get it", row("ollama")["buttons"][0][1] == "get ollama" and not row("model")["buttons"] and p.setup_btn.text() == "Set up")
+    pump(1.0 if OUT else 0); shot(p, "guide-start")
+    p.practice.setFocus(); hold(mic, "rightctrl"); keys.clear(); pump(2, lambda: typed); p.practice.setText(typed[-1])
+    tell("1.7s of audio -> 12 characters in 0.50s"); pump(2, lambda: row("dictate")["done"])
+    ok("dictating ticks its step", row("dictate")["done"])
+    program[0] = "/somewhere"; pump(2, lambda: "Start" in row("ollama")["title"])
+    ok("Ollama that is not running", "Start" in row("ollama")["title"])
+    installed[0] = []; pump(3, lambda: row("ollama")["done"])
+    ok("it notices Ollama by itself", row("ollama")["done"] and [b[1] for b in row("model")["buttons"]] == ["download", "download small"])
+    pump(0.5 if OUT else 0); shot(p, "guide-model")
+
+    def pull(self, name, on_part, stream=None):
+        for x in (0.2, 0.6, 1):
+            on_part(x); time.sleep(1)
+        installed[0] = [name]
+        return True
+    core.Ollama.pull = pull
+    p._set("sound_volume", 0.5)
+    p.guide_rows["model"][3][1].click(); pump(2, lambda: "60%" in row("model")["title"])
+    ok("the download shows how far it is", "60%" in row("model")["title"] and row("model")["buttons"][0][1] == "stop"); shot(p, "guide-download")
+    pump(3, lambda: row("model")["done"] and app.ollama.model == guide.SMALL)
+    ok("the small model is used at once", on_disk()["prompt_model"] == guide.SMALL == app.ollama.model)
+    ok("other changes still wait", p._changes() == {"sound_volume": 0.5}); p._undo()
+    tell("answer: 12 words in 9.0s (first word after 2.0s)"); pump(2, lambda: "Everything" in p.guide_words.text())
+    ok("then everything is ready", "Everything" in p.guide_words.text() and all(s["done"] for s in p.guide_now))
+    pump(0.5 if OUT else 0); shot(p, "guide-done")
+    app.pause(True); p._refresh()
+    ok("a pause can be ended here", row("speech")["buttons"] == (("Resume", "resume"),)); app.pause(False)
+
+
+PARTS = the_guide, pages, saving, choosing_keys, what_the_first_version_ignored, models, trying_it_out
 if "PART" not in os.environ:
     again = [sys.executable, os.path.abspath(__file__), *sys.argv[1:]]
     runs = [subprocess.Popen(again, env={**os.environ, "PART": part.__name__}) for part in PARTS]

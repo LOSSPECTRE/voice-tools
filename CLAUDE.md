@@ -64,7 +64,7 @@ README, imported here:
     or holding the key in silence types stray words.
   - `pictures.py`: spots picture questions (`subject`; `thing` guesses for "show me a ...", and the AI answers if there is no picture)
     and fetches from Wikipedia, then Openverse. The user asked
-    for this; it is the only online part, off by default (`web_pictures`). Send nothing but the subject.
+    for this; off by default (`web_pictures`). The only other thing online after setup is `updates.py`. Send nothing but the subject.
   - The chat: `AnswerCard.turns` (memory only, cleared on close), `history()` gives it to the AI, trimmed to fit its 2048 tokens.
     The AI can answer `PICTURE: name` to have a picture shown (`Ollama.PICTURE`). `tests/test_chat.py [OUTDIR]` tests all this.
   - `rush.py`: the AI's name (`NAME`) and the little violet box standing on the answer box, drawn with cairo. `AnswerCard._move_rush`
@@ -73,6 +73,12 @@ README, imported here:
 - **`panel.py`** is the control panel (`dictation panel`). It imports `dictate.py` for the look, defaults and
   previews, and changes only the edited keys in `config.json`. A new setting goes in `DEFAULTS`, the README
   table and, if people should find it, the panel.
+- **`updates.py`** holds the app's `VERSION` (also in `packaging/windows.iss`; the test compares them) and the daily question to GitHub
+  for a newer one. The panel shows the first paragraph of `packaging/whats-new.md`, which becomes the text of the release:
+  rewrite it for every version, in one plain sentence first.
+- **`guide.py`** holds the steps of the Guide page (speech model, permission on a Mac, dictate, Ollama, AI model, ask), shared by both
+  panels; each draws them in `_show_guide`. It opens at the very first start (`dictation panel guide` on Ubuntu, from `install.sh`).
+  Whether someone dictated or asked is read from the log. It suggests the small model if memory or disk is short.
 - GTK windows run through XWayland (`GDK_BACKEND=x11`) so they can be placed. The answer box must
   never take the keyboard focus by itself. It opens where the user chose (`answer_box_position`).
 - **Privacy:** never log or save what the user says or asks. The log holds timings and lengths only.

@@ -192,7 +192,78 @@ ok("Rush can have his own colour", w.theme.rush == "pink")
 w._undo()
 pump(0.1)
 ok("undo brings the old theme back", w.theme.key == "classic" and w.theme.rush == "violet" and colour() == before)
-w._preview_answer()
+
+# New versions
+panel.updates.FILE = os.path.join(os.path.dirname(panel.CONFIG), "updates-test.json")
+
+
+def newest(version):
+    json.dump({"checked": time.time(), "version": version, "news": "Rush answers <b>sooner</b> & better."}, open(panel.updates.FILE, "w"))
+    w._refresh(); pump(0.2)
+
+
+w.side.select_row(w.side.get_row_at_index(0)); w._refresh()
+ok("no news, no notice", not w.news_box.get_visible())
+newest(panel.updates.VERSION); ok("this version is not news", not w.news_box.get_visible())
+newest("99.0.1"); ok("a newer one is shown", w.news_box.get_visible() and "99.0.1" in w.news_title.get_text() and "&" in w.news.get_text())
+if len(sys.argv) > 1:
+    pump(0.6)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w.get_allocated_width(), w.get_allocated_height())
+    w.get_child().draw(cairo.Context(surface))
+    surface.write_to_png(os.path.join(sys.argv[1], "news.png"))
+w._set("update_check", False); w._refresh(); ok("switched off, no notice", not w.news_box.get_visible()); w._undo()
+os.remove(panel.updates.FILE); w._refresh()
+
+# The guide: from nothing to everything
+guide = panel.guide
+program, models = [None], [None]
+guide.ollama_program, guide.memory, guide.room = lambda: program[0], lambda: 16.0, lambda: 50.0
+panel.ollama_models = lambda url: models[0]
+panel.LOG = os.path.join(os.path.dirname(panel.CONFIG), "guide-test.log")
+row = lambda key: next(s for s in w.guide_now if s["key"] == key)
+tell = lambda line: open(panel.LOG, "a").write("2026-12-26 10:00:00,000 INFO " + line + "\n")
+
+
+def draw(name):
+    if len(sys.argv) > 1:
+        pump(0.5)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w.get_allocated_width(), w.get_allocated_height())
+        w.get_child().draw(cairo.Context(surface))
+        surface.write_to_png(os.path.join(sys.argv[1], name + ".png"))
+
+
+state["on"] = True; w._find_models(); w.show_guide(); pump(0.4); w._refresh()
+ok("the guide starts with what is missing", row("speech")["done"] and not row("dictate")["done"] and row("ollama")["buttons"][0][1] == "get ollama"
+   and w.setup_btn.get_visible())
+draw("guide-start")
+tell("1.7s of audio -> 12 characters in 0.50s"); models[0] = []; w._refresh(); pump(0.5); w._refresh()
+ok("it notices dictation and Ollama", row("dictate")["done"] and row("ollama")["done"] and len(row("model")["buttons"]) == 2)
+draw("guide-model")
+
+
+def pull(self, name, on_part, stream=None):
+    for x in (0.2, 0.6, 1):
+        on_part(x); time.sleep(0.4)
+    models[0] = [name]
+    return True
+
+
+d.Ollama.pull = pull
+w._set("sound_volume", 0.5)
+w.guide_rows["model"][3][1].clicked(); pump(0.6); w._refresh()
+ok("the download shows how far it is", "60%" in row("model")["title"]); draw("guide-download")
+pump(1.6); w._refresh()
+ok("the small model is used at once", on_disk()["prompt_model"] == guide.SMALL == w.saved["prompt_model"] and row("model")["done"])
+ok("other changes still wait", w._changes() == {"sound_volume": 0.5})
+tell("answer: 12 words in 9.0s (first word after 2.0s)"); w._refresh()
+ok("then everything is ready", "Everything" in w.guide_words.get_text() and all(s["done"] for s in w.guide_now)); draw("guide-done")
+say = lambda **kw: guide.steps({**d.DEFAULTS, **kw.pop("cfg", {})}, (True, "", None, ()), True, False, kw.pop("models", []), **kw)
+guide.room = lambda: 3.0
+ok("a full disk is offered only the small model", [b[1] for b in say()[3]["buttons"]] == ["download small"])
+guide.memory, guide.room = lambda: 5.0, lambda: 50.0
+ok("little memory: the small model first", [b[1] for b in say()[3]["buttons"]] == ["download small", "download"])
+ok("no key for the AI, no step for it", all(s["key"] != "ask" for s in say(cfg={"prompt_hotkey": ""})))
+w._undo(); w._preview_answer()
 pump(2.5)
 w.destroy()  # in the middle of a preview
 pump(0.5)

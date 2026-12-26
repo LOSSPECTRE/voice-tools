@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Control dictation:  dictation start | stop | restart | status | log | panel
+# Control dictation:  dictation start | stop | restart | status | log | panel [guide]
 DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"  # this folder, wherever it is
 PY="$DIR/venv/bin/python"
 SCRIPT="$DIR/dictate.py"
@@ -25,7 +25,7 @@ case "${1:-status}" in
     log)
         tail -n 30 "$DIR/dictate.log" ;;
     panel)
-        setsid -f "$PY" "$DIR/panel.py" >/dev/null 2>&1 ;;
+        setsid -f "$PY" "$DIR/panel.py" "${@:2}" >/dev/null 2>&1 ;;
     *)
         echo "usage: dictation start|stop|restart|status|log|panel"; exit 1 ;;
 esac
