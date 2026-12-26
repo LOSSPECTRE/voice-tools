@@ -64,7 +64,8 @@ the control panel, the see-through effect over the whole screen and Rush. Asking
 | **Yin and yang** | The turning sign | Black and white streams, and the eight signs | A great turning sign, or a spiral of ink | Two breaths that meet in a deep drum |
 
 If you like it simple, there are six **calm** themes. A small shape without words shows that it listens, the answer box is a
-plain one that opens in one piece, the sounds are soft, and nothing covers the screen. Rush answers, but doesn't show himself.
+plain one that opens in one piece, the sounds are soft, and instead of an effect over the whole screen, the lower half of its edge
+lights up softly while you speak, brighter with your voice. Rush answers, but doesn't show himself.
 
 | Calm theme | Colours | While it listens |
 |---|---|---|
@@ -127,7 +128,7 @@ The control panel changes most of these for you.
 | `rush_colour` | `theme` | Rush's colour: `theme` follows the theme, or `violet`, `purple`, `teal`, `orange`, `blue`, `red`, `green`, `gold`, `pink`, `black`, `yinyang`, `kaizen`, `samurai` |
 | `listening_style` | `sword` | How the listening box looks: `sword` (the item or shape of the theme), or `pill` for a plain one with words that uses less processor power |
 | `sound_volume` | `0.9` | Sound effects: `0` turns them off, `1` is loudest |
-| `screen_wave` | `true` | The see-through effect over the whole screen when the halves meet; `false` turns it off |
+| `screen_wave` | `true` | The see-through effect over the whole screen when the halves meet, or the light along the screen's edge in the calm themes; `false` turns it off |
 | `panel_colours` | `theme` | Colours of the control panel: `theme` follows the theme, or the name of another one |
 | `panel_text` | `1.0` | Size of the panel's letters, `0.8` to `1.6` |
 | `update_check` | `true` | Asks GitHub once a day for the newest version and shows it in the control panel. Nothing about you is sent, and nothing is installed by itself |

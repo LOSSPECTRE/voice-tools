@@ -1,6 +1,6 @@
 """The small listening boxes of the calm themes (themes.py: calm), drawn with cairo for every system.
 
-No item, no words and nothing over the screen: one small shape that moves with the voice. What goes wrong is still
+No item and no words: one small shape that moves with the voice (and the light of edge.py along the screen's edge). What goes wrong is still
 told in words, by the plain box of dictate.py and desktop.py.
 """
 import math

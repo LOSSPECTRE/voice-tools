@@ -38,6 +38,7 @@ from core import DATA, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcr
 import themes
 import updates
 from qtdraw import paint_cairo, sword_art
+from edge import EdgeArt
 from screens import ScreenArt
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, draw_gem, ease, small_mark
 
@@ -160,6 +161,53 @@ class Wave(ScreenArt, QWidget):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawImage(QRectF(0, 0, self.w * self.SMALL, self.h * self.SMALL), image)
+
+
+class EdgeStrip(QWidget):
+    """One of the three strips of EdgeLight."""
+
+    def __init__(self, light, i):
+        super().__init__()
+        overlay(self, clicks_pass=True)
+        self.light, self.i = light, i
+
+    def paintEvent(self, _event):
+        paint_cairo(self, QPainter(self), lambda cr: self.light.paint(cr, self.i))
+
+
+class EdgeLight(EdgeArt):
+    """The lower half of the screen's edge, lit while a calm theme listens."""
+
+    def __init__(self, recorder, theme):
+        self.recorder, self.theme = recorder, theme
+        self.windows = [EdgeStrip(self, i) for i in range(3)]
+        self.on = False
+        self.timer = QTimer(interval=33, timeout=self._tick)
+        self.rest()
+
+    def start(self, accent):
+        area = QGuiApplication.primaryScreen().geometry()
+        self.lay(area.width(), area.height(), self.theme, accent)
+        for window, (x, y, w, h) in zip(self.windows, self.strips):
+            window.setGeometry(area.x() + x, area.y() + y, w, h)
+            window.show()
+        self.on = True
+        if not self.timer.isActive():
+            self.time = time.time()
+            self.timer.start()
+
+    def stop(self):
+        self.on = False
+
+    def _tick(self):
+        now = time.time()
+        dt, self.time = min(0.1, now - self.time), now
+        seen = self.step(dt, self.on, self.recorder.level)
+        for window in self.windows:
+            window.update() if seen else window.hide()
+        if not seen:
+            self.timer.stop()
+            self.rest()
 
 
 class Effects:
@@ -393,8 +441,13 @@ class Minimal(Pill):
     def __init__(self, recorder, effects, theme):
         super().__init__(recorder, theme)
         self.effects = effects
+        self.light = EdgeLight(recorder, theme)
 
     def show_state(self, mode, text="", hide_after=None, accent=None):
+        if mode != "listening":
+            self.light.stop()
+        elif self.effects.cfg["screen_wave"]:
+            self.light.start(accent or "red")
         if mode == "listening" and (self.closing or not self.isVisible()):
             self.effects.play("sword-join")
         super().show_state(mode, text, hide_after, accent)
@@ -402,7 +455,12 @@ class Minimal(Pill):
     def hide_popup(self):
         if self.isVisible() and not self.closing and self.mode != "error":
             self.effects.play("sword-part")
+        self.light.stop()
         super().hide_popup()
+
+    def hideEvent(self, event):  # also when a preview is cut short
+        self.light.stop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         if self.mode == "error":

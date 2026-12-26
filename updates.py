@@ -14,7 +14,7 @@ import urllib.request
 
 import core
 
-VERSION = "1.5.3"  # the version of this program; packaging/windows.iss must say the same
+VERSION = "1.5.4"  # the version of this program; packaging/windows.iss must say the same
 NEWEST = "https://api.github.com/repos/LOSSPECTRE/voice-tools/releases/latest"
 PAGE = "https://losspectre.github.io/voice-tools/#download"
 FILE = os.path.join(core.DATA, "updates.json")

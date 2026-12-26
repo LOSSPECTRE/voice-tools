@@ -779,7 +779,7 @@ class Panel(QWidget):
         g = self._group(page, "Look")
         self._row(g, "Listening box", "The plain one shows words, and uses less processor power.",
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
-        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through. The calm themes have none.",
+        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through. The calm themes light up the lower half of the screen's edge while you speak.",
                   self._switch("screen_wave"))
         self._row(g, "Answer box opens", None, self._choice("answer_box_position", [
             ("center", "In the middle"), (RIGHT_SIDE, "On the right")], lambda _: "My own place"))

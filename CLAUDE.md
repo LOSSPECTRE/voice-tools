@@ -29,6 +29,8 @@ README, imported here:
   The six calm themes (`Theme.calm`) have no item, halves, wave or Rush figure: `minimal.py` draws their shape for `MinimalPopup`
   (GTK) and `Minimal` (Qt), they share `assets/sounds/calm`, and `CALM_CSS`/`CALM_STYLE` make the answer box plain. `Theme.light`
   turns light and dark around (`ink()`), but never in the panel.
+  `edge.py` (`EdgeArt`, shown by `EdgeLight` in both apps) lights the lower half of the screen's edge while a calm theme listens; three thin
+  strips, not a whole window, to stay light. `screen_wave` turns it off too.
   `Theme.dictate` and `Theme.ask` are the colours of the two modes; asking also moves differently (`SwordArt._orbit`, `sparks.rise(inward)`).
   `screens.py` (`ScreenArt`) is each theme's effect over the whole screen: always see-through, drawn small and enlarged.
   `render_sword.py OUT.png THEME` and `render_answer_box.py OUTDIR THEME` draw one theme.

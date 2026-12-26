@@ -296,8 +296,12 @@ def trying_it_out():
     p._set("listening_style", "sword"); p._preview_listening(); p._preview_answer(); pump(0.6)
     ok("a calm theme has a small box, and an answer box in one piece", isinstance(p.popup, desktop.Minimal)
        and p.popup.isVisible() and p.card.art is None and not p.card.apart and p.card.gap == 0)
+    light = p.popup.light
+    ok("the lower half of the screen's edge lights up", light.on and light.shown > 0 and all(s.isVisible() for s in light.windows))
     pump(4, lambda: not p.card.busy)
-    ok("without anything over the screen", p.card.answer and p.effects.window is None); p._set("listening_style", "pill")
+    pump(2, lambda: not light.timer.isActive())
+    ok("and goes out again, with nothing over the rest of the screen", p.card.answer and p.effects.window is None
+       and not any(s.isVisible() for s in light.windows)); p._set("listening_style", "pill")
     ok("but not the app before it is saved", app.card.theme.key == "classic")
     p._set("panel_colours", "frost"); p._set("panel_text", 1.3)
     ok("the panel can wear another theme, with bigger letters", p.look.key == "frost" and p.theme.key == "sand" and "19.5px" in p.styleSheet())

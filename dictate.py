@@ -53,6 +53,7 @@ import minimal  # noqa: E402
 import themes  # noqa: E402
 import updates  # noqa: E402
 import swordart  # noqa: E402
+from edge import EdgeArt  # noqa: E402
 from screens import ScreenArt  # noqa: E402
 from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, draw_gem, ease, small_mark  # noqa: E402,F401
 
@@ -485,6 +486,77 @@ class ScreenWave(ScreenArt, Gtk.Window):
         return False
 
 
+class EdgeStrip(Gtk.Window):
+    """One of the three strips of EdgeLight."""
+
+    def __init__(self, light, i):
+        super().__init__(type=Gtk.WindowType.POPUP)  # never takes keyboard focus
+        self.light, self.i = light, i
+        visual = self.get_screen().get_rgba_visual()
+        self.works = bool(visual and self.get_screen().is_composited())
+        if self.works:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self._draw)
+        self.connect("realize", lambda w: w.input_shape_combine_region(cairo.Region()))  # click-through
+
+    def _draw(self, _w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        self.light.paint(cr, self.i)
+        return False
+
+
+class EdgeLight(EdgeArt):
+    """The lower half of the screen's edge, lit while a calm theme listens."""
+
+    def __init__(self, recorder, theme):
+        self.recorder, self.theme = recorder, theme
+        self.windows = [EdgeStrip(self, i) for i in range(3)]
+        self.on = self.last = False  # last: its listening box is gone, so it won't be needed again
+        self.tick_id = None
+        self.rest()
+
+    def start(self, accent):
+        if not self.windows[0].works or not animations_on():
+            return
+        display = Gdk.Display.get_default()
+        area = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
+        self.lay(area.width, area.height, self.theme, accent)
+        for window, (x, y, w, h) in zip(self.windows, self.strips):
+            window.set_size_request(w, h)
+            window.resize(w, h)
+            window.move(area.x + x, area.y + y)
+            window.show()
+        self.on = True
+        if not self.tick_id:
+            self.time = time.time()
+            self.tick_id = GLib.timeout_add(33, self._tick)
+
+    def stop(self, last=False):
+        self.on, self.last = False, self.last or last
+        if last and not self.tick_id:
+            self._close()
+
+    def _close(self):
+        for window in self.windows:
+            window.destroy() if self.last else window.hide()
+
+    def _tick(self):
+        now = time.time()
+        dt, self.time = min(0.1, now - self.time), now
+        if self.step(dt, self.on, self.recorder.level):
+            for window in self.windows:
+                window.queue_draw()
+            return True
+        self.tick_id = None
+        self.rest()
+        self._close()
+        return False
+
+
 class Effects:
     """Sound effects and the screen wave, for the sword and the answer box."""
 
@@ -869,7 +941,16 @@ class MinimalPopup(Popup):
 
     effects = None  # set by App
 
+    def __init__(self, recorder, theme):
+        super().__init__(recorder, theme)
+        self.light = EdgeLight(recorder, theme)
+        self.connect("destroy", lambda _w: self.light.stop(last=True))
+
     def show_state(self, mode, text, hide_after=None, accent=None):
+        if mode != "listening":
+            self.light.stop()
+        elif self.effects and self.effects.wave_on:
+            self.light.start(accent or self.RED)
         if self.effects and mode == "listening" and (self.closing or not self.get_visible()):
             self.effects.play("sword-join")
         if accent is None and self.mode != "idle" and mode != "listening":
@@ -879,6 +960,7 @@ class MinimalPopup(Popup):
     def hide_popup(self):
         if self.effects and self.get_visible() and not self.closing and self.mode != "error":
             self.effects.play("sword-part")
+        self.light.stop()
         return super().hide_popup()
 
     def _draw(self, w, cr):
