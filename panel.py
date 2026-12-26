@@ -246,7 +246,7 @@ class Banner(d.SwordArt, Gtk.DrawingArea):
         self.recorder = self  # SwordArt asks it for the level
         self.mode, self.accent, self.next = "listening", self.RED, self.RED
         self.vis, self.closing, self.last, self.timer = 0.0, False, time.time(), None
-        self.rush, self.since = rush.Rush(), 0.0
+        self.rush, self.since, self.start = rush.Rush(), 0.0, time.time()
         self.rush.SCALE = 1.5
         self.reset()
         self.set_size_request(-1, math.ceil(self.H * self.SIZE))
@@ -298,6 +298,11 @@ class Banner(d.SwordArt, Gtk.DrawingArea):
 
     def _draw(self, _w, cr):
         k = self.SIZE
+        if self.theme.calm:
+            cr.translate(self.get_allocated_width() / 2, self.get_allocated_height() / 2)
+            cr.scale(1.5, 1.5)
+            d.minimal.paint(cr, self.theme, self.accent, 0, 0, 3 * self.level, time.time() - self.start, shown=d.ease(self.vis))
+            return False
         cr.push_group()
         cr.translate(round(self.get_allocated_width() / 2 - self.middle(self.theme) * k), 0)
         cr.scale(k, k)
@@ -405,7 +410,7 @@ class Panel(Gtk.ApplicationWindow):
             self.css.load_from_data(look.css(themes.sized(CSS, text)).encode())
         if theme == self.theme:
             return
-        if self.theme is None or theme.key != self.theme.key:
+        if not theme.calm and (self.theme is None or theme.key != self.theme.key):
             try:
                 self.art = {name: d.SwordPopup._load(name, Banner.SIZE, theme) for name in theme.colours}
                 for s in (s for art in self.art.values() for surfaces in art.values() for s in surfaces):
@@ -565,7 +570,7 @@ class Panel(Gtk.ApplicationWindow):
     # ----- pages
 
     def _overview(self, page):
-        if self.art:
+        if self.art or self.theme.calm:
             self.banner = Banner()
             self.banner.wear(self.theme, self.art)
             page.pack_start(self.banner, False, False, 0)
@@ -614,6 +619,7 @@ class Panel(Gtk.ApplicationWindow):
         """A picture of every theme to click on."""
         grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         cards = {}
+        grid.attach(self._label("Calm and simple: small, quiet, nothing over the screen", "why"), 0, 2, 4, 1)
         for i, t in enumerate(themes.THEMES.values()):
             b = Gtk.Button()
             inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -627,7 +633,7 @@ class Panel(Gtk.ApplicationWindow):
             b.set_tooltip_text(t.about)
             b.get_style_context().add_class("theme")
             b.connect("clicked", lambda _b, key=t.key: self._set("theme", key) or mark())
-            grid.attach(b, i % 4, i // 4, 1, 1)
+            grid.attach(b, i % 4, i // 4 + bool(t.calm), 1, 1)  # below their own heading
             cards[t.key] = b
 
         def mark():
@@ -652,7 +658,7 @@ class Panel(Gtk.ApplicationWindow):
         figure = Gtk.DrawingArea()
         figure.set_size_request(64, 52)
         figure.connect("draw", self._draw_rush)
-        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", figure,
+        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box, except in the calm themes.", figure,
                   self._choice("rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
         self._row(g, "Try it", None, self._button("Dictating", self._preview_listening),
                   self._button("Asking", lambda: self._preview_listening("violet")),
@@ -663,9 +669,9 @@ class Panel(Gtk.ApplicationWindow):
         self._row(g, "Size of the letters", None, self._choice(
             "panel_text", [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Very large")]))
         g = self._group(page, "Look")
-        self._row(g, "Listening box", "The plain one uses less processor power.",
+        self._row(g, "Listening box", "The plain one shows words, and uses less processor power.",
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
-        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through.",
+        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through. The calm themes have none.",
                   self._switch("screen_wave"))
         self._row(g, "Answer box opens", None,
                   self._choice("answer_box_position", [("center", "In the middle"), (RIGHT_SIDE, "On the right")],
@@ -674,8 +680,8 @@ class Panel(Gtk.ApplicationWindow):
         self._row(g, "Loudness", "All the way to the left turns the sounds off.",
                   self._slider("sound_volume", 0, 1, 0.05, lambda v: f"{v * 100:.0f}%" if v else "Off"))
         self._row(g, "Listen", None,
-                  self._button("Halves join", lambda: self._sound("sword-join")),
-                  self._button("Halves part", lambda: self._sound("sword-part")),
+                  self._button("Start", lambda: self._sound("sword-join")),
+                  self._button("End", lambda: self._sound("sword-part")),
                   self._button("Answer", lambda: self._sound("box-join")))
 
     def _dictation(self, page):
@@ -1158,7 +1164,7 @@ class Panel(Gtk.ApplicationWindow):
         card = self.card = d.AnswerCard(self.cfg["prompt_model"], self.cfg["answer_box_position"], self.theme)
         card.effects = self._new_effects()
         gen = card.begin("What will my answers look like?")
-        words = ("Just like this. The two halves wait while the AI **thinks**, then snap together.\n\n"
+        words = ("Just like this. The box waits while the AI **thinks**, then the answer appears.\n\n"
                  "- Drag the top to move the box\n- Press `Esc` or the cross to close it").split(" ")
 
         def write(n=1):

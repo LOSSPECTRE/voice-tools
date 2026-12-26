@@ -49,11 +49,12 @@ import pictures  # noqa: E402,F401  (the tests replace its find())
 import rush  # noqa: E402
 from core import (DATA, DEFAULTS, HERE, SAMPLE_RATE, Answers, Chat, Ollama, Stream, Transcriber,  # noqa: E402,F401
                   clean_prompt, load_config, log, log_audio_stats, md_to_plain, save_wav)
+import minimal  # noqa: E402
 import themes  # noqa: E402
 import updates  # noqa: E402
 import swordart  # noqa: E402
 from screens import ScreenArt  # noqa: E402
-from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease  # noqa: E402,F401
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, draw_gem, ease, small_mark  # noqa: E402,F401
 
 
 
@@ -515,7 +516,7 @@ class Effects:
 
     def wave(self, x, y, accent):
         """accent: "red" for dictation, "violet" for asking the AI."""
-        if self.wave_on:
+        if self.wave_on and not self.theme.calm:
             if self.window is None:
                 self.window = ScreenWave()
             self.window.start(x, y, self.theme.colours[accent], self.theme.style, accent == "violet")
@@ -673,9 +674,10 @@ class Popup(Gtk.Window):
                 cr.fill()
         pill(-0.5)
         surface, accent = self.theme.rgb(*SURFACE_RGB), self.theme.plain(self.accent)
+        letters = self.theme.ink(0.95, 0.94, 0.97)
         cr.set_source_rgba(*surface, 0.98 if self.rgba else 1)
         cr.fill_preserve()
-        cr.set_source_rgba(1, 1, 1, 0.13)
+        cr.set_source_rgba(*self.theme.ink(1, 1, 1), 0.13)
         cr.set_line_width(1)
         cr.stroke()
 
@@ -693,7 +695,7 @@ class Popup(Gtk.Window):
         elif self.mode == "working":
             for i in range(3):
                 phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.9)
-                cr.set_source_rgba(0.95, 0.94, 0.97, 0.3 + 0.6 * phase)
+                cr.set_source_rgba(*letters, 0.3 + 0.6 * phase)
                 cr.arc(cx - 9 + i * 9, cy + 2 - 5 * phase, 3, 0, 2 * math.pi)
                 cr.fill()
         elif self.mode == "error":
@@ -720,7 +722,7 @@ class Popup(Gtk.Window):
         cr.save()
         cr.rectangle(pad, 0, pw - 14, H)  # the text stays inside while the pill changes width
         cr.clip()
-        cr.set_source_rgba(0.95, 0.94, 0.97, ease(t / 0.32) if animations_on() else 1)
+        cr.set_source_rgba(*letters, ease(t / 0.32) if animations_on() else 1)
         cr.move_to(pad + self.TEXT_X, (H - h) / 2)
         PangoCairo.show_layout(cr, layout)
         cr.restore()
@@ -862,8 +864,39 @@ class SwordPopup(SwordArt, Popup):
             cr.restore()
 
 
+class MinimalPopup(Popup):
+    """The listening box of the calm themes: a small shape without words. Only problems are told, in the plain box."""
+
+    effects = None  # set by App
+
+    def show_state(self, mode, text, hide_after=None, accent=None):
+        if self.effects and mode == "listening" and (self.closing or not self.get_visible()):
+            self.effects.play("sword-join")
+        if accent is None and self.mode != "idle" and mode != "listening":
+            accent = self.accent
+        return super().show_state(mode, text, hide_after, accent)
+
+    def hide_popup(self):
+        if self.effects and self.get_visible() and not self.closing and self.mode != "error":
+            self.effects.play("sword-part")
+        return super().hide_popup()
+
+    def _draw(self, w, cr):
+        if self.mode == "error":
+            return super()._draw(w, cr)
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        minimal.paint(cr, self.theme, self.accent, self.W / 2, self.H / 2, max(self.levels), time.time() - self.t0,
+                      self.mode, ease(self.vis))
+        return False
+
+
 def make_popup(cfg, recorder):
     theme = themes.of(cfg)
+    if cfg["listening_style"] == "sword" and theme.calm:
+        return MinimalPopup(recorder, theme)
     if cfg["listening_style"] == "sword":
         try:
             return SwordPopup(recorder, theme)
@@ -945,6 +978,19 @@ CARD_CSS = """
 #answer-card .pill image { color: #B3AEC0; }
 """
 
+# Calm themes: round corners, plain letters, no glow
+CALM_CSS = """
+#answer-card .card { border-radius: 14px; border-color: #3A3644; box-shadow: 0 4px 13px rgba(0, 0, 0, 0.35); }
+#answer-card .question {
+  font-family: "Ubuntu Sans", "Ubuntu", sans-serif; font-weight: 600; font-size: 13.5pt; letter-spacing: 0; text-shadow: none;
+}
+#answer-card .status, #answer-card .pill label {
+  font-family: "Ubuntu Sans", "Ubuntu", sans-serif; font-size: 12.5pt; letter-spacing: 0;
+}
+#answer-card button, #answer-card entry, #answer-card .picture { border-radius: 8px; }
+#answer-card .pill { border-radius: 24px; border-color: #3A3644; }
+"""
+
 _card_css = None  # one for all answer boxes
 
 
@@ -953,7 +999,7 @@ def use_card_css(screen, theme):
     if _card_css is None:
         _card_css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(screen, _card_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-    _card_css.load_from_data(theme.css(CARD_CSS).encode())
+    _card_css.load_from_data(theme.css(CARD_CSS + (CALM_CSS if theme.calm else "")).encode())
 
 
 ACCENT = "#A78BFA"
@@ -1177,7 +1223,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.drawing = False
         self.shown = 1.0      # 0..1 while the box fades in or out
         try:
-            self.art = SwordPopup._load("violet", self.BLADE, theme)
+            self.art = None if theme.calm else SwordPopup._load("violet", self.BLADE, theme)
         except Exception as err:  # the box works without its sword
             log.warning("no sword on the answer box: %s", err)
             self.art = None
@@ -1244,7 +1290,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.orb = Gtk.DrawingArea()
         self.orb.set_size_request(30, 30)
         self.orb.set_valign(Gtk.Align.START)
-        self.orb.set_margin_top(30)
+        self.orb.set_margin_top(0 if self.theme.calm else 30)
         self.orb.connect("draw", self._draw_orb)
         self.question = Gtk.Label(xalign=0)  # what it heard, as the title
         self.question.set_line_wrap(True)
@@ -1253,7 +1299,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.question.set_ellipsize(Pango.EllipsizeMode.END)
         self.question.set_max_width_chars(40)
         self.question.set_valign(Gtk.Align.START)
-        self.question.set_margin_top(31)  # below the sword's guard
+        self.question.set_margin_top(3 if self.theme.calm else 31)  # below the sword's guard
         self.question.set_margin_start(6)
         self.question.set_margin_end(6)
         self.question.get_style_context().add_class("question")
@@ -1427,7 +1473,8 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.pill_label.set_text(f"{rush.NAME} is thinking\u2026")
         fresh = self.closing or not self.get_visible()
         self.expand()
-        self.apart = animations_on()
+        self.apart = animations_on() and not self.theme.calm
+        self.told = False
         if fresh:
             self.gap = self.SIDE - 6.0 if self.apart else 0.0
             self._place()
@@ -1582,6 +1629,13 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             if self.effects and not self.failed:
                 self.effects.play("box-join")  # its blow comes when the halves meet
             self._animate()
+        elif self.theme.calm and self.busy_sound():
+            self.effects.play("box-join")
+
+    def busy_sound(self):
+        """True once for each answer: a calm box has no halves to go by."""
+        first, self.told = not self.told, True
+        return first and self.effects and not self.failed
 
     def _buttons(self):
         """Stop while the AI is busy; Copy, New chat and the reply field once there is an answer."""
@@ -1626,7 +1680,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             shown = begin + ((1 if opening else 0) - begin) * ease(x)
             slide = round(20 * (1 - shown))  # the margins always add up to the same, so the size stays
             self.shown = shown  # _draw_halves uses it
-            if not opening and animations_on():
+            if not opening and animations_on() and not self.theme.calm:
                 self.gap = max(self.gap, (self.SIDE - 8) * (1 - shown))
                 self._shape()
             self.content.queue_draw()
@@ -1869,14 +1923,12 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         t = time.time() - self.t0
         if self.failed:
             cr.set_source_rgb(*AMBER_RGB)
-            diamond(cr, 10, h / 2, 5.5, 7)
-            cr.fill()
+            small_mark(cr, 10, h / 2, 5, self.theme)
             return False
         for i in range(3):
             phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.8) if self.busy else 0.6
             cr.set_source_rgba(*self.theme.rgb(0.66, 0.50, 1), 0.3 + 0.7 * phase)
-            diamond(cr, 6 + i * 12, h / 2, 3 + 1.5 * phase, 4.5 + 2.5 * phase)
-            cr.fill()
+            small_mark(cr, 6 + i * 12, h / 2, 3 + 1.5 * phase, self.theme)
         return False
 
     def _is_split(self):

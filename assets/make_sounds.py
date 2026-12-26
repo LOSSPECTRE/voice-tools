@@ -253,6 +253,19 @@ def make_theme(theme):
                                   (JOIN - LEAD + 0.03, 0.12, dread(1.5, 73, 0.25))), 0.97)
 
 
+def make_calm():
+    """For the calm themes, which share them: two soft taps, and a small chime for the answer."""
+    def tap(note, length, level=1.0):
+        t = times(length)
+        return level * np.sin(2 * np.pi * note * t) * np.minimum(1, t / 0.008) * np.exp(-t / (length / 6))
+    os.makedirs(os.path.join(HERE, "calm"), exist_ok=True)
+    t = times(0.25)  # found by trying many, as longer and lower ones are taken for speech
+    tock = np.sin(2 * np.pi * np.cumsum(996 * (1 + 0.632 * np.exp(-t / 0.015))) / RATE) * np.exp(-t / 0.0121) * np.minimum(1, t / 0.003)
+    save("calm/sword-join", mix(0.4, (0.02, 1, tock)), 0.4)
+    save("calm/sword-part", mix(0.4, (0.02, 1, tap(220, 0.3)), (0.02, 0.35, tap(440, 0.2))), 0.32)
+    save("calm/box-join", room(mix(1.3, (0.02, 1, tap(523, 1)), (0.13, 0.8, tap(784, 1.1))), 0.3, 0.12), 0.4)
+
+
 if __name__ == "__main__":
     os.makedirs(HERE, exist_ok=True)
     hit = JOIN - LEAD
@@ -268,3 +281,4 @@ if __name__ == "__main__":
                               (hit + 0.03, 0.20, dread(1.6, 73, 0.25))), 1.0, 0.3), 0.97)
     for theme in SAFE:
         make_theme(theme)
+    make_calm()

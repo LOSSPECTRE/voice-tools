@@ -20,13 +20,14 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame,
 
 import core
 import guide
+import minimal
 import rush
 import system
 import themes
 import updates
 from qtdraw import paint_cairo, sword_art
 from sparks import Sparks
-from swordart import SwordArt
+from swordart import SwordArt, ease
 
 RIGHT_SIDE = {"right": 60, "top": 140}
 GREEN, AMBER, GREY = "#6EDC95", "#FBBF5C", "#8F889F"
@@ -296,7 +297,7 @@ class Banner(SwordArt, QWidget):
         self.recorder = self  # SwordArt asks it for the level
         self.mode, self.accent, self.next = "listening", self.RED, self.RED
         self.vis, self.closing = 0.0, False
-        self.rush, self.since = rush.Rush(), 0.0
+        self.rush, self.since, self.start = rush.Rush(), 0.0, time.time()
         self.last_tick = time.time()
         self.reset()
         self.wear(self.theme)
@@ -307,7 +308,7 @@ class Banner(SwordArt, QWidget):
         self.timer = QTimer(self, interval=30, timeout=self._tick)
 
     def wear(self, theme):
-        self.art = {name: sword_art(name, self.SIZE, theme) for name in theme.colours}
+        self.art = None if theme.calm else {name: sword_art(name, self.SIZE, theme) for name in theme.colours}
         self.theme, self.sparks = theme, Sparks(theme.style)
         self.rush.wear(theme.rush)
         self.update()
@@ -361,6 +362,12 @@ class Banner(SwordArt, QWidget):
 
     def _draw(self, cr):
         k = self.SIZE
+        if self.theme.calm:
+            cr.translate(self.width() / 2, self.height() / 2)
+            cr.scale(1.5, 1.5)
+            minimal.paint(cr, self.theme, self.accent, 0, 0, self.level if self.app.recording else 3 * self.level,
+                          time.time() - self.start, shown=ease(self.vis))
+            return
         cr.translate(round(self.width() / 2 - self.middle(self.theme) * k), 0)
         cr.scale(k, k)
         self.paint(cr)
@@ -732,6 +739,7 @@ class Panel(QWidget):
         """A picture of every theme to click on."""
         grid, group = QGridLayout(), QButtonGroup(self)
         grid.setSpacing(8)
+        grid.addWidget(self._label("Calm and simple: small, quiet, nothing over the screen", "why"), 2, 0, 1, 4)
         for i, t in enumerate(themes.THEMES.values()):
             b = QToolButton()
             b.setText(t.name)
@@ -744,7 +752,7 @@ class Panel(QWidget):
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             b.clicked.connect(lambda _on, key=t.key: self._set("theme", key))
             group.addButton(b, i)
-            grid.addWidget(b, i // 4, i % 4)
+            grid.addWidget(b, i // 4 + bool(t.calm), i % 4)  # below their own heading
         keys = list(themes.THEMES)
         self._fill(lambda: group.button(keys.index(self.cfg["theme"]) if self.cfg["theme"] in keys else 0).setChecked(True))
         holder = QWidget()
@@ -759,7 +767,7 @@ class Panel(QWidget):
         g = self._group(page, "Theme", self.figure)
         self.about = self._label("", "why")
         self._row(g, "Choose a theme", self.about, below=self._gallery())
-        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box.", self._choice(
+        self._row(g, f"{rush.NAME}'s colour", "The little box that stands on the answer box, except in the calm themes.", self._choice(
             "rush_colour", [("theme", "Same as the theme")] + [(k, c[0]) for k, c in rush.COATS.items()]))
         self._row(g, "Try it", None, self._button("Dictating", self._preview_listening),
                   self._button("Asking", lambda: self._preview_listening("violet")), self._button("Answer box", self._preview_answer))
@@ -769,17 +777,17 @@ class Panel(QWidget):
         self._row(g, "Size of the letters", None, self._choice(
             "panel_text", [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Very large")]))
         g = self._group(page, "Look")
-        self._row(g, "Listening box", "The plain one uses less processor power.",
+        self._row(g, "Listening box", "The plain one shows words, and uses less processor power.",
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
-        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through.",
+        self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through. The calm themes have none.",
                   self._switch("screen_wave"))
         self._row(g, "Answer box opens", None, self._choice("answer_box_position", [
             ("center", "In the middle"), (RIGHT_SIDE, "On the right")], lambda _: "My own place"))
         g = self._group(page, "Sound")
         self._row(g, "Loudness", "All the way to the left turns the sounds off.",
                   *self._slider("sound_volume", 0, 1, 0.05, lambda v: f"{v:.0%}" if v else "Off"))
-        self._row(g, "Listen", None, self._button("Halves join", lambda: self._sound("sword-join")),
-                  self._button("Halves part", lambda: self._sound("sword-part")),
+        self._row(g, "Listen", None, self._button("Start", lambda: self._sound("sword-join")),
+                  self._button("End", lambda: self._sound("sword-part")),
                   self._button("Answer", lambda: self._sound("box-join")))
 
     def _dictation(self, page):
@@ -1247,7 +1255,7 @@ class Panel(QWidget):
             self.card.deleteLater()
         card = self.card = self.app.make_card(self.cfg, self._new_effects())
         gen = card.begin("What will my answers look like?")
-        words = ("Just like this. The two halves wait while the AI **thinks**, then snap together.\n\n"
+        words = ("Just like this. The box waits while the AI **thinks**, then the answer appears.\n\n"
                  "- Drag the top to move the box\n- Press `Esc` or the cross to close it").split(" ")
 
         def write(n=1):

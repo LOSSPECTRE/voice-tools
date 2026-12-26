@@ -73,7 +73,7 @@ DEFAULTS = {
     "save_last_recording": False,
 
     # Colours, sounds and animations: "classic", "purple", "teal", "ember", "frost", "yinyang", "kaizen"
-    # or "samurai" (themes.py)
+    # or "samurai", or a calm one: "graphite", "paper", "sky", "mint", "blush" or "sand" (themes.py)
     "theme": "classic",
     # Rush's own colour, or "theme" for the one that belongs to the theme (COATS in rush.py)
     "rush_colour": "theme",

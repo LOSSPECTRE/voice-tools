@@ -26,6 +26,9 @@ README, imported here:
   `theme.css()` and `theme.rgb()` recolour them, so write new colours in violet too and pass them through. The sword's two colours
   are called "red" (dictation) and "violet" (asking) in every theme. Rush's colours are `rush.COATS`; his shape stays the same.
   `assets/make_thumbs.py` makes the small pictures in the panel: run it after changing an item.
+  The six calm themes (`Theme.calm`) have no item, halves, wave or Rush figure: `minimal.py` draws their shape for `MinimalPopup`
+  (GTK) and `Minimal` (Qt), they share `assets/sounds/calm`, and `CALM_CSS`/`CALM_STYLE` make the answer box plain. `Theme.light`
+  turns light and dark around (`ink()`), but never in the panel.
   `Theme.dictate` and `Theme.ask` are the colours of the two modes; asking also moves differently (`SwordArt._orbit`, `sparks.rise(inward)`).
   `screens.py` (`ScreenArt`) is each theme's effect over the whole screen: always see-through, drawn small and enlarged.
   `render_sword.py OUT.png THEME` and `render_answer_box.py OUTDIR THEME` draw one theme.
@@ -40,6 +43,7 @@ README, imported here:
   `requirements-desktop.txt` in a separate environment).
   `packaging/` and `.github/workflows/release.yml` build the downloads; a tag like `v1.0.0` publishes them.
 - **Logo:** `assets/logo.png` (the user's picture); `assets/make_icon.py` makes every icon and the website's logo from it.
+- **License:** MIT (`LICENSE`), without the names and logos.
 - **Website:** `docs/index.html` (GitHub Pages, no build step). Its download buttons point at the latest release.
   `assets/make_site.py` makes its pictures and sounds of the themes: run it after changing one.
 - **Names:** Parakeet spells names by ear; `names.py` puts them right by sound, from `assets/names.txt` and the user's own (`names`).

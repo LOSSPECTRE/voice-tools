@@ -63,6 +63,18 @@ the control panel, the see-through effect over the whole screen and Rush. Asking
 | **Frost** | Ice crown | Growing ice and drifting snow | Ice from the corners, or northern lights | A cold blow and breaking ice |
 | **Yin and yang** | The turning sign | Black and white streams, and the eight signs | A great turning sign, or a spiral of ink | Two breaths that meet in a deep drum |
 
+If you like it simple, there are six **calm** themes. A small shape without words shows that it listens, the answer box is a
+plain one that opens in one piece, the sounds are soft, and nothing covers the screen. Rush answers, but doesn't show himself.
+
+| Calm theme | Colours | While it listens |
+|---|---|---|
+| **Graphite** | Dark grey | Bars |
+| **Paper** | Black on white | Five dots |
+| **Sky** | Blue | A flowing line |
+| **Mint** | Green | A single dot |
+| **Blush** | Pink | A microphone in a ring |
+| **Sand** | Warm and light | A line that grows |
+
 Rush wears the colour of the theme, or one of thirteen colours you choose for him.
 
 ## Ask the AI: hold Left Ctrl + Right Ctrl and ask a question
@@ -111,9 +123,9 @@ The control panel changes most of these for you.
 | Setting | Default | Meaning |
 |---|---|---|
 | `hotkey` | `rightctrl` | Key(s) to hold: `rightctrl`, `leftctrl`, `ctrl+alt`, `f9`… Run `./find-key.py` in this folder and press a key to see its name |
-| `theme` | `classic` | Colours, sounds and animations: `classic`, `purple`, `teal`, `ember`, `frost`, `yinyang`, `kaizen` or `samurai` (see [Themes](#themes)) |
+| `theme` | `classic` | Colours, sounds and animations: `classic`, `purple`, `teal`, `ember`, `frost`, `yinyang`, `kaizen`, `samurai`, or a calm one: `graphite`, `paper`, `sky`, `mint`, `blush`, `sand` (see [Themes](#themes)) |
 | `rush_colour` | `theme` | Rush's colour: `theme` follows the theme, or `violet`, `purple`, `teal`, `orange`, `blue`, `red`, `green`, `gold`, `pink`, `black`, `yinyang`, `kaizen`, `samurai` |
-| `listening_style` | `sword` | How the listening box looks: `sword` (the item of the theme), or `pill` for a plain dark one that uses less processor power |
+| `listening_style` | `sword` | How the listening box looks: `sword` (the item or shape of the theme), or `pill` for a plain one with words that uses less processor power |
 | `sound_volume` | `0.9` | Sound effects: `0` turns them off, `1` is loudest |
 | `screen_wave` | `true` | The see-through effect over the whole screen when the halves meet; `false` turns it off |
 | `panel_colours` | `theme` | Colours of the control panel: `theme` follows the theme, or the name of another one |
@@ -164,6 +176,12 @@ The list of ordinary English words (`assets/words.txt`) comes from [SCOWL](http:
 Kevin Atkinson and others, used with permission: its full notice is in `assets/words-licence.txt`.
 
 The medieval lettering is the free font Pirata One (`assets/fonts`, SIL Open Font License).
+
+## License
+
+Free to use, change and share under the [MIT License](LICENSE). The Ragnarok OS and KaizenAI names and logos are not included.
+Parts made by others keep their own licenses, such as Qt (LGPL), the fonts (SIL OFL), the list of words (SCOWL),
+the speech and AI models, and Piper (GPL), which `install.sh` downloads for `say`.
 
 ## Uninstall
 

@@ -720,9 +720,24 @@ def diamond(cr, x, y, rx, ry):
     cr.close_path()
 
 
+def small_mark(cr, x, y, size, theme):
+    """One of the stones that show it is thinking; a dot in calm themes. Fills it."""
+    if theme.calm:
+        cr.new_sub_path()
+        cr.arc(x, y, 0.75 * size, 0, 2 * math.pi)
+    else:
+        diamond(cr, x, y, size, 1.5 * size)
+    cr.fill()
+
+
 def draw_gem(cr, cx, cy, r, glow=0.0, room=None, theme=SwordArt.theme):
     """The AI mark: a cut gem in a steel setting, like the one in the sword.
-    glow (0..1) adds a soft halo that fits within room (the radius available)."""
+    glow (0..1) adds a soft halo that fits within room (the radius available). Calm themes have a plain dot."""
+    if theme.calm:
+        cr.set_source_rgba(*theme.ask[0], 1 - 0.55 * glow)
+        cr.arc(cx, cy, r * 0.5, 0, 2 * math.pi)
+        cr.fill()
+        return
     if glow > 0:
         SwordArt._light(cr, cx, cy, room or r * 1.6, theme.ask[0], 0.7 * glow)
     w = r * 0.74
@@ -766,6 +781,7 @@ class CardArt:
         """Puts on a theme. The window loads self.art, the sword in its colours, itself."""
         self.theme, self.sparks = theme, Sparks(theme.style)
         self.rush.wear(theme.rush)
+        self.LIFT, self.SIDE = (12, 12) if theme.calm else (CardArt.LIFT, CardArt.SIDE)  # nothing sticks out
 
     def _cut_line(self, height):
         cut = self._cut_x()
@@ -839,7 +855,9 @@ class CardArt:
         self.rush.step(dt, mood, now - self.mood_at, self.gap > 2, not self.animated())
 
     def paint_frame(self, cr, x, y, w, h):
-        """The steel frame, its running energy, the sword and Rush. x, y, w, h: the box."""
+        """The steel frame, its running energy, the sword and Rush. x, y, w, h: the box. Nothing in calm themes."""
+        if self.theme.calm:
+            return
         now = time.time()
         colour, core = self.theme.ask
         since = now - self.done_at

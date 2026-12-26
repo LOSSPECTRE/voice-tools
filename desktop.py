@@ -30,6 +30,7 @@ if sys.platform == "darwin" and getattr(sys, "frozen", False):  # a packaged Mac
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 import core
+import minimal
 import pictures
 import rush
 import system
@@ -38,7 +39,7 @@ import themes
 import updates
 from qtdraw import paint_cairo, sword_art
 from screens import ScreenArt
-from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, diamond, draw_gem, ease
+from swordart import AMBER_RGB, SURFACE_RGB, CardArt, SwordArt, draw_gem, ease, small_mark
 
 CONFIG = os.path.join(DATA, "config.json")
 SHOW = os.path.join(DATA, "show-panel")  # a second start leaves this file for the app that already runs
@@ -59,7 +60,7 @@ QLineEdit { background: #1C1926; border: 1px solid #4A4556; border-radius: 3px; 
 QLineEdit:focus { border-color: #A78BFA; }
 QPushButton { color: #B3AEC0; background: transparent; border: none; border-radius: 3px; min-width: 30px; min-height: 30px;
               font-size: 16px; }
-QPushButton:hover { background: rgba(255, 255, 255, 24); color: white; }
+QPushButton:hover { background: rgba(255, 255, 255, 24); color: #FFFFFF; }
 QPushButton:disabled { color: #4A4556; }
 QPushButton[action="true"] { background: rgba(139, 80, 255, 31); border: 1px solid #5A5070; color: #F2F0F7;
                              padding: 0 13px; font-size: 14px; }
@@ -69,6 +70,15 @@ QPushButton[action="true"]:hover { background: rgba(139, 80, 255, 77); border-co
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: rgba(255, 255, 255, 70); border-radius: 4px; min-height: 24px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; height: 0; }
+"""
+
+# Calm themes: round corners and plain letters
+CALM_STYLE = """
+#box { border-radius: 14px; border-color: #3A3644; }
+#title { font-family: "Ubuntu Sans", "SF Pro Text", "Segoe UI", sans-serif; font-size: 18px; font-weight: 600; }
+#status { font-family: "Ubuntu Sans", "SF Pro Text", "Segoe UI", sans-serif; font-size: 16px; }
+QPushButton, QLineEdit { border-radius: 8px; }
+#pill { border-radius: 22px; border-color: #3A3644; font-family: "Ubuntu Sans", "SF Pro Text", "Segoe UI", sans-serif; font-size: 16px; }
 """
 
 
@@ -166,9 +176,9 @@ class Effects:
         system.quiet()
 
     def wave(self, x, y, accent):
-        if self.cfg["screen_wave"]:
+        theme = themes.of(self.cfg)
+        if self.cfg["screen_wave"] and not theme.calm:
             self.window = self.window or Wave()
-            theme = themes.of(self.cfg)
             self.window.start(x, y, theme.colours[accent], theme.style, accent == "violet")
 
 
@@ -333,7 +343,8 @@ class Pill(QWidget):
         for grow in range(10, 0, -1):  # soft shadow: many faint layers
             p.setBrush(colour((0, 0, 0), 0.004 * (11 - grow)))
             p.drawRoundedRect(box.adjusted(-grow, 3 - grow, grow, 3 + grow), self.HIGH / 2 + grow, self.HIGH / 2 + grow)
-        p.setPen(QPen(colour((1, 1, 1), 0.13), 1))
+        letters = self.theme.ink(0.95, 0.94, 0.97)
+        p.setPen(QPen(colour(self.theme.ink(1, 1, 1), 0.13), 1))
         surface = self.theme.rgb(*SURFACE_RGB)
         p.setBrush(colour(surface, 0.98))
         p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), self.HIGH / 2, self.HIGH / 2)
@@ -350,7 +361,7 @@ class Pill(QWidget):
         elif self.mode == "working":
             for i in range(3):
                 phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.9)
-                p.setBrush(colour((0.95, 0.94, 0.97), 0.3 + 0.6 * phase))
+                p.setBrush(colour(letters, 0.3 + 0.6 * phase))
                 p.drawEllipse(at + QPointF(i * 9 - 9, 2 - 5 * phase), 3, 3)
         elif self.mode == "error":
             p.setBrush(colour(AMBER_RGB))
@@ -374,6 +385,31 @@ class Pill(QWidget):
                 half = 0.8 + 0.7 * math.sin(t * 4 - i * 0.6) ** 2 + 15 * level
                 p.setPen(QPen(colour(accent, 0.5 + level), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(x + i * self.STEP, at.y() - half), QPointF(x + i * self.STEP, at.y() + half))
+
+
+class Minimal(Pill):
+    """The listening box of the calm themes: a small shape without words. Only problems are told, in the plain box."""
+
+    def __init__(self, recorder, effects, theme):
+        super().__init__(recorder, theme)
+        self.effects = effects
+
+    def show_state(self, mode, text="", hide_after=None, accent=None):
+        if mode == "listening" and (self.closing or not self.isVisible()):
+            self.effects.play("sword-join")
+        super().show_state(mode, text, hide_after, accent)
+
+    def hide_popup(self):
+        if self.isVisible() and not self.closing and self.mode != "error":
+            self.effects.play("sword-part")
+        super().hide_popup()
+
+    def paintEvent(self, event):
+        if self.mode == "error":
+            super().paintEvent(event)
+            return
+        paint_cairo(self, QPainter(self), lambda cr: minimal.paint(
+            cr, self.theme, self.accent, self.W / 2, self.H / 2, max(self.levels), time.time() - self.t0, self.mode, ease(self.vis)))
 
 
 # --------------------------------------------------------------------------- answer box
@@ -468,12 +504,15 @@ class AnswerCard(CardArt, Chat, QWidget):
     def wear(self, theme):
         """The box in the colours of another theme, also while it is open."""
         self.dress(theme)
-        self.art = sword_art("violet", self.BLADE, theme)
+        self.art = None if theme.calm else sword_art("violet", self.BLADE, theme)
+        if theme.calm:
+            self.apart, self.gap = False, 0.0
+        self.question.setContentsMargins(0, 3 if theme.calm else 31, 0, 0)
         for w in (self, self.pill):
-            w.setStyleSheet(theme.css(STYLE))
+            w.setStyleSheet(theme.css(STYLE + (CALM_STYLE if theme.calm else "")))
         self.before.surface = QColor(theme.css("#131118"))
-        if self.gap >= 0.5:
-            self._take_snapshot()
+        if self.part:  # the calm themes need less room around the box
+            self._fit()
         self.over.update()
 
     def showEvent(self, _event):
@@ -633,8 +672,9 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.pill.setText(f"{rush.NAME} is thinking\u2026")
         self.expand()
         fresh = self.closing or not self.isVisible()
-        self.apart, self.closing = True, False
-        self.gap = max(self.gap, self.SIDE - 6.0 if fresh else 1.0)
+        self.apart, self.closing, self.told = not self.theme.calm, False, False
+        if self.apart:
+            self.gap = max(self.gap, self.SIDE - 6.0 if fresh else 1.0)
         self.thinking(self.gen)
         if fresh:
             self._place()
@@ -660,7 +700,7 @@ class AnswerCard(CardArt, Chat, QWidget):
 
     def _waiting(self, status, hint="", footer=None):
         self.status.setText(status)
-        self.status.setStyleSheet("color: #FBCF7A;" if self.failed else "")
+        self.status.setStyleSheet(self.theme.css("color: #FBCF7A;") if self.failed else "")
         self.hint.setText(hint)
         if footer is not None:
             self.footer.setText(footer)
@@ -743,6 +783,10 @@ class AnswerCard(CardArt, Chat, QWidget):
             if not self.failed:
                 self.effects.play("box-join")
             self.timer.start()
+        elif self.theme.calm and not self.told:  # it has no halves: just the sound, once for each answer
+            self.told = True
+            if not self.failed:
+                self.effects.play("box-join")
 
     def _view(self, i):
         if self.busy or not 0 <= i < len(self.turns):
@@ -859,7 +903,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         if self.move_halves(now, dt) and self.isVisible() and not self.failed:
             self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, "violet")
         self.fade = min(1.0, max(0.0, self.fade + dt * (-1 / 0.26 if self.closing else 1 / 0.4)))
-        if self.closing:
+        if self.closing and not self.theme.calm:
             self.gap = max(self.gap, (self.SIDE - 8) * (1 - self.fade))
         self.setWindowOpacity(ease(self.fade))
         changing = self.tall != self.want_tall or self.before.left > 0
@@ -896,8 +940,20 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.paint_frame(cr, x, y, w, h)
         self.paint_halves(cr, cr.pop_group(), self.width(), self.height())
 
-    @staticmethod
-    def _shadow(cr, x, y, w, h):
+    def _shadow(self, cr, x, y, w, h):
+        if self.theme.calm:  # with round corners, like the box
+            cr.save()
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+            cr.rectangle(0, 0, self.width(), self.height())
+            minimal.round_box(cr, x + 0.5, y + 0.5, w - 1, h - 1, 13.5)
+            cr.clip()
+            cr.set_fill_rule(cairo.FILL_RULE_WINDING)
+            for i in range(1, 12):
+                minimal.round_box(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, 14 + i)
+                cr.set_source_rgba(0, 0, 0, 0.022)
+                cr.fill()
+            cr.restore()
+            return
         for i in range(1, 12):
             cr.rectangle(x - i, y - i + 4, w + 2 * i, h + 2 * i)
             cr.rectangle(x + w, y, -w, h)  # not over the box itself
@@ -908,7 +964,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         """The gem beside the title, and the three stones while it thinks."""
         t = time.time() - self.t0
         glow = 0.55 + 0.45 * math.sin(t * 3.4) if self.busy else 0.0
-        draw_gem(cr, x + 34, y + 57, 10.5, glow, 15, self.theme)
+        draw_gem(cr, x + 34, y + (27 if self.theme.calm else 57), 10.5, glow, 15, self.theme)
         left = ease(self.before.left)
         shown = 1 - left if self.part == "waiting" else left if self.was == "waiting" else 0
         if not shown:
@@ -917,8 +973,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         for i in range(1 if self.failed else 3):
             phase = 0.5 + 0.5 * math.sin(t * 5.2 - i * 0.8) if self.busy else 0.6
             cr.set_source_rgba(*((0.98, 0.75, 0.36) if self.failed else self.theme.rgb(0.66, 0.50, 1)), (0.3 + 0.7 * phase) * shown)
-            diamond(cr, x + 28 + i * 12, y + at, 3 + 1.5 * phase, 4.5 + 2.5 * phase)
-            cr.fill()
+            small_mark(cr, x + 28 + i * 12, y + at, 3 + 1.5 * phase, self.theme)
 
 
 # --------------------------------------------------------------------------- app
@@ -953,6 +1008,8 @@ class App(Answers, QObject):
     def make_popup(cfg, recorder, effects):
         """The listening box the user chose. The control panel uses this for its previews too."""
         theme = themes.of(cfg)
+        if cfg["listening_style"] == "sword" and theme.calm:
+            return Minimal(recorder, effects, theme)
         if cfg["listening_style"] == "sword":
             try:
                 return Sword(recorder, effects, theme)

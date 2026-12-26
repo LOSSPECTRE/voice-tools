@@ -2,7 +2,8 @@
 
 The style sheets and drawings are written in the violet of the first theme. A theme turns those
 violets into its own colour and keeps how light they are, so everything stays as easy to read.
-A new theme needs an entry in THEMES and its sounds (assets/make_sounds.py).
+A new theme needs an entry in THEMES and its sounds (assets/make_sounds.py). The calm ones, for people who like it
+plain, have no item, halves or screen effect: a small shape (minimal.py), a simple box and quiet sounds they share.
 """
 import colorsys
 import dataclasses
@@ -27,6 +28,8 @@ class Theme:
     depth: float = 1   # how colourful the dark surfaces are
     dim: float = 1     # how light they are
     soft: float = 1    # how colourful everything is: near 0 for black and white
+    calm: str = ""     # the small shape of a calm theme: bars | dots | wave | dot | ring | line (minimal.py)
+    light: bool = False  # dark letters on a light box; the control panel stays dark
 
     @property
     def colours(self):
@@ -35,13 +38,27 @@ class Theme:
 
     def plain(self, accent):
         """The colour for the plain listening box."""
+        if self.calm:
+            return self.colours[accent][0]
         if self.hue is None:
             return {"red": (1, 0.36, 0.40), "violet": (0.655, 0.545, 0.98)}[accent]
         return tuple(0.8 * c + 0.2 for c in self.colours[accent][0])
 
     def rgb(self, r, g, b, boost=1.0):
         """A violet (each 0..1) in the colour of this theme. Other colours stay as they are."""
-        return (r, g, b) if self.hue is None else _turn(r, g, b, self.hue, self.depth, self.dim, boost, self.soft)
+        return self.ink(r, g, b) if self.hue is None else self.ink(
+            *_turn(r, g, b, self.hue, self.depth, self.dim, boost, self.soft))
+
+    def ink(self, r, g, b):
+        """A light theme turns light into dark and dark into light."""
+        if not self.light:
+            return r, g, b
+        h, l, s = colorsys.rgb_to_hls(r, g, b)
+        return colorsys.hls_to_rgb(h, 1 - l ** 1.3, s)
+
+    @property
+    def surface(self):
+        return self.rgb(0.110, 0.106, 0.133)
 
     def css(self, text):
         """The same for every colour in a style sheet or in markup."""
@@ -51,10 +68,11 @@ class Theme:
         text = re.sub(r"#([0-9a-fA-F]{6})\b", lambda m: "#%02X%02X%02X" % tuple(
             turn(*(int(m[1][i:i + 2], 16) for i in (0, 2, 4)))), text)
         return re.sub(r"(rgba?\()(\d+), *(\d+), *(\d+)",
-                      lambda m: m[1] + "%d, %d, %d" % tuple(turn(m[2], m[3], m[4])), text)
+                      lambda m: m[0] if m[2] == m[3] == m[4] == "0"  # shadows stay dark
+                      else m[1] + "%d, %d, %d" % tuple(turn(m[2], m[3], m[4])), text)
 
     def sound(self, name):
-        own = os.path.join(HERE, "assets", "sounds", self.key, name + ".wav")
+        own = os.path.join(HERE, "assets", "sounds", "calm" if self.calm else self.key, name + ".wav")
         return own if os.path.exists(own) else os.path.join(HERE, "assets", "sounds", name + ".wav")
 
 
@@ -79,6 +97,10 @@ def _turn(r, g, b, hue, depth, dim, boost, soft):
     return turned
 
 
+def _calm(key, name, about, shape, dictate, ask, coat, hue, **more):
+    return Theme(key, name, about, "", "storm", (dictate, dictate), (ask, ask), coat, hue, calm=shape, **more)
+
+
 THEMES = {t.key: t for t in (
     Theme("classic", "Crimson and violet", "A sword with lightning and embers. A heavy boof.", "sword", "storm",
           ((1, 0.10, 0.16), (1, 0.62, 0.58)), ((0.55, 0.30, 1), (0.85, 0.76, 1)), "violet"),
@@ -101,12 +123,24 @@ THEMES = {t.key: t for t in (
     Theme("yinyang", "Yin and yang", "The turning sign, black and white streams. Two breaths and a deep drum.",
           "yinyang", "balance",
           ((0.95, 0.90, 0.78), (1, 1, 0.98)), ((0.26, 0.46, 0.95), (0.90, 0.95, 1)), "yinyang", 225, 1, 0.8, 0.10),
+    _calm("graphite", "Graphite", "Dark grey. A few bars that move with your voice.", "bars",
+          (0.86, 0.87, 0.90), (0.48, 0.66, 0.98), "black", 222, soft=0.16),
+    _calm("paper", "Paper", "Black on white. Five small dots.", "dots",
+          (0.17, 0.18, 0.21), (0.16, 0.38, 0.88), "black", 222, soft=0.16, light=True),
+    _calm("sky", "Sky", "Calm blue. One flowing line.", "wave",
+          (0.36, 0.70, 1), (0.70, 0.60, 1), "blue", 208, depth=2.6, soft=0.75),
+    _calm("mint", "Mint", "Soft green. A single dot, the smallest of all.", "dot",
+          (0.36, 0.85, 0.63), (0.97, 0.77, 0.38), "green", 156, depth=2.4, soft=0.6),
+    _calm("blush", "Blush", "Soft pink. A microphone in a ring.", "ring",
+          (0.98, 0.58, 0.70), (0.72, 0.62, 1), "pink", 342, depth=2.6, soft=0.6),
+    _calm("sand", "Sand", "Warm and light. A line that grows with your voice.", "line",
+          (0.76, 0.40, 0.12), (0.08, 0.47, 0.50), "gold", 34, depth=3, soft=0.9, light=True),
 )}
 
 
 def look(cfg):
-    """The theme that gives the control panel its colours."""
-    return THEMES.get(cfg.get("panel_colours")) or of(cfg)
+    """The theme that gives the control panel its colours. The panel is always dark."""
+    return dataclasses.replace(THEMES.get(cfg.get("panel_colours")) or of(cfg), light=False)
 
 
 def sized(css, times):

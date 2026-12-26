@@ -82,6 +82,11 @@ canvas { display: block; width: min(76rem, 118vw); aspect-ratio: 870 / 216; posi
 .themes button { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--steel); font: inherit; text-align: center; cursor: pointer; }
 .themes button strong { display: block; margin-top: .4rem; color: var(--text); font: 400 1.7rem/1.1 "Pirata One", serif; }
 .themes button:hover strong { color: var(--tint); }
+.themes h3 { margin-top: 4.5rem; font-size: 2rem; }
+.themes .calm { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+.calm li { color: var(--steel); text-align: center; }
+.calm img { display: block; width: 100%; max-width: 240px; height: auto; margin: 0 auto; }
+.calm strong { display: block; color: var(--text); font-weight: 700; }
 .halves { display: block; position: relative; aspect-ratio: 870 / 216; }
 .halves img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .halves img:first-child { clip-path: polygon(0 0, 50% 0, 48.8% 25%, 50.2% 42%, 48.8% 56%, 50% 72%, 49% 100%, 0 100%); }
@@ -111,6 +116,7 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
 
 @media (max-width: 52rem) {
   .hero .words, .ask, .facts, .system, .themes ul { grid-template-columns: minmax(0, 1fr); }
+  .themes .calm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .system .button, .choices { justify-self: start; }
   .keys { flex-direction: column; align-items: center; }
   header { gap: 1.1rem; } header .extra { display: none; }
@@ -163,8 +169,8 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
 </section>
 
 <section class="themes" id="themes">
-  <h2>Eight themes, each with its own sound and effects</h2>
-  <p>Click one to hear its halves meet. In the app, a theme also changes the answer box, the control panel and Rush, and sends its own see-through effect over your screen: lightning, petals, rising water, ice.</p>
+  <h2>Eight loud themes and six calm ones</h2>
+  <p>Click one of these to hear its halves meet. In the app, it also changes the answer box, the control panel and Rush, and sends its own see-through effect over your screen: lightning, petals, rising water, ice.</p>
   <ul>
     <li><button type="button" data-theme="classic" style="--tint: #FF5A66"><span class="halves"><img src="themes/classic.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/classic.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Crimson and violet</strong>A sword with lightning</button></li>
     <li><button type="button" data-theme="kaizen" style="--tint: #E8B73A"><span class="halves"><img src="themes/kaizen.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/kaizen.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Kaizen</strong>The KaizenAI sign in black and gold</button></li>
@@ -174,6 +180,16 @@ footer { margin-top: clamp(5rem, 13vh, 8rem); padding-block: 2rem; border-top: 1
     <li><button type="button" data-theme="ember" style="--tint: #FF9A4A"><span class="halves"><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/ember.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Dragon fire</strong>A horned dragon with burning wings</button></li>
     <li><button type="button" data-theme="frost" style="--tint: #8CC4FF"><span class="halves"><img src="themes/frost.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/frost.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Frost</strong>A crown that grows ice</button></li>
     <li><button type="button" data-theme="yinyang" style="--tint: #E9E6DC"><span class="halves"><img src="themes/yinyang.webp" width="1305" height="324" loading="lazy" alt=""><img src="themes/yinyang.webp" width="1305" height="324" loading="lazy" alt=""></span><strong>Yin and yang</strong>The turning sign and two streams</button></li>
+  </ul>
+  <h3>Prefer it simple?</h3>
+  <p>The calm themes show one small shape that moves with your voice, a plain answer box and nothing over your screen.</p>
+  <ul class="calm">
+    <li><img src="themes/graphite.webp" width="480" height="200" loading="lazy" alt=""><strong>Graphite</strong>Dark grey, with bars</li>
+    <li><img src="themes/paper.webp" width="480" height="200" loading="lazy" alt=""><strong>Paper</strong>Black on white, five dots</li>
+    <li><img src="themes/sky.webp" width="480" height="200" loading="lazy" alt=""><strong>Sky</strong>Blue, one flowing line</li>
+    <li><img src="themes/mint.webp" width="480" height="200" loading="lazy" alt=""><strong>Mint</strong>Green, a single dot</li>
+    <li><img src="themes/blush.webp" width="480" height="200" loading="lazy" alt=""><strong>Blush</strong>Pink, a microphone in a ring</li>
+    <li><img src="themes/sand.webp" width="480" height="200" loading="lazy" alt=""><strong>Sand</strong>Warm and light, a growing line</li>
   </ul>
 </section>
 
