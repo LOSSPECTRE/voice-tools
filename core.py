@@ -17,6 +17,7 @@ import urllib.parse
 import numpy as np
 
 import names
+import numerals
 import pictures
 import rush
 
@@ -182,6 +183,7 @@ class Transcriber:
         self.downloading = False
         self.download_began = 0.0
         english = cfg["engine"] == "parakeet" or cfg["language"] == "en"  # the list of ordinary words is English
+        self.english = english
         self.names = names.Names(cfg if english else {**cfg, "known_names": False})
 
     def learn(self, cfg):
@@ -292,11 +294,12 @@ class Transcriber:
         text = re.sub(r"\s+", " ", self._recognize(audio)).strip()
         if re.sub(r"[^a-z ]", "", text.lower()).strip() in HALLUCINATIONS and audio.size < SAMPLE_RATE * 3:
             return ""
-        try:
-            return self.names.fix(text)
-        except Exception as err:  # never lose what was said
-            log.warning("names: %s", type(err).__name__)
-            return text
+        for fix in (self.names.fix, numerals.fix) if self.english else (self.names.fix,):
+            try:
+                text = fix(text)
+            except Exception as err:  # never lose what was said
+                log.warning("names or numbers: %s", type(err).__name__)
+        return text
 
 
 # --------------------------------------------------------------------------- AI

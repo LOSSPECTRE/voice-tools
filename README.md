@@ -159,6 +159,9 @@ After editing, run `dictation restart`.
 
 - **Names:** famous names are put right by themselves ("Shah Ruk Kan" becomes "Shah Rukh Khan"). Add the names of
   your friends, family and company in the control panel > Dictation > Names.
+- **Numbers:** say "one point five point three" or "one dot five dot three" for 1.5.3, and "dot fifty" for .50. Counting ("one two three"), percentages
+  and numbers from ten up become digits too, and "seven thirty" becomes 7:30. Smaller ones in a sentence
+  stay words ("two or three more").
 - Check the microphone level in Settings > Sound > Input. This laptop's
   internal mic distorts above about 20%; 15% works well.
 - Wait for the sword to appear before you start talking.

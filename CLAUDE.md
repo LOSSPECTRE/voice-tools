@@ -50,6 +50,8 @@ README, imported here:
   `assets/make_site.py` makes its pictures and sounds of the themes: run it after changing one.
 - **Names:** Parakeet spells names by ear; `names.py` puts them right by sound, from `assets/names.txt` and the user's own (`names`).
   `assets/words.txt` holds ordinary words, which stay as they are. `tests/test_names.py` must pass after any change to these.
+- **Numbers:** Parakeet writes most of them well but sometimes leaves words ("Dot fifty"); `numerals.py` turns those into digits after
+  the names. `tests/test_numerals.py` holds what must change and what must not.
 - **Inside `dictate.py` and the shared files:**
   - `Recorder`: pw-record.
   - `Transcriber`: NVIDIA Parakeet from `models/` via onnx-asr, with Whisper as the fallback.

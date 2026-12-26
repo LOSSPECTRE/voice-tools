@@ -1,5 +1,7 @@
-The calm themes now light up the lower half of your screen's edge while you speak.
+Numbers and times you say now come out as digits, such as 1.5.3, 50% and 7:30.
 
 **Everything that is new**
-- In Graphite, Paper, Sky, Mint, Blush and Sand, a soft light runs along the edge of the screen and gets brighter with your voice. Asking Rush has its own colour.
-- Don't want it? Switch off "Effect over the whole screen" in the control panel, under Look and sound.
+- "One point five point three" becomes 1.5.3, and "dot fifty" becomes .50.
+- Counting, percentages and numbers from ten up are written as digits. Small numbers in a sentence stay words, as in "two or three more".
+- "The time now is seven thirty" becomes 7:30.
+- This works for English.
