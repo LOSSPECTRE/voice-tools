@@ -14,6 +14,7 @@ import numpy as np
 import rush
 import themes
 from core import HERE
+from drop import Drop
 from sparks import Sparks, flash as flash_shape
 
 SURFACE_RGB = (0.110, 0.106, 0.133)  # #1C1B22
@@ -772,7 +773,9 @@ class CardArt:
     RAISE = {"dragon": 17}  # its head would hang over the question
     RUSH_X = -76  # where he stands, from the middle of the box: on the blade, left of the cut
     BLADE = 0.56  # size of the sword compared with the listening box
+    BELOW = 0    # more room below it
     SIDE = 58    # more room left and right, for the halves when they are apart
+    peek = False  # a drop was clicked: show the question while the AI thinks
     APART = 34   # how far each half is from its place while the AI thinks
     JOIN = 0.5   # seconds for the halves to snap together
     theme = SwordArt.theme
@@ -781,7 +784,19 @@ class CardArt:
         """Puts on a theme. The window loads self.art, the sword in its colours, itself."""
         self.theme, self.sparks = theme, Sparks(theme.style)
         self.rush.wear(theme.rush)
-        self.LIFT, self.SIDE = (12, 12) if theme.calm else (CardArt.LIFT, CardArt.SIDE)  # nothing sticks out
+        self.drop = Drop() if theme.calm else None  # the calm box is a tile of glass at the top of the screen
+        if theme.calm:  # it starts at the very top of its window, with nothing above it
+            self.WIDTH, self.SIDE, self.LIFT, self.BELOW = 600, Drop.ROOM - self.PAD, 4 - self.PAD, Drop.ROOM - 20
+        else:
+            self.WIDTH, self.SIDE, self.LIFT, self.BELOW = CardArt.WIDTH, CardArt.SIDE, CardArt.LIFT, CardArt.BELOW
+
+    def hangs(self):
+        """True while the calm box is a drop: the AI thinks, and nobody clicked on it to see the question."""
+        return self.busy and not self.answer and not self.peek
+
+    def move_drop(self, dt, height):
+        """height: of the tile. Returns True while the glass moves."""
+        return self.drop.step(dt, "gone" if self.closing else "hang" if self.hangs() else "tile", self.WIDTH, height, self.animated())
 
     def _cut_line(self, height):
         cut = self._cut_x()

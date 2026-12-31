@@ -1,7 +1,7 @@
-Numbers and times you say now come out as digits, such as 1.5.3, 50% and 7:30.
+In the six calm themes, the answer box is now a tile of glass that hangs from the top of your screen like a raindrop.
 
 **Everything that is new**
-- "One point five point three" becomes 1.5.3, and "dot fifty" becomes .50.
-- Counting, percentages and numbers from ten up are written as digits. Small numbers in a sentence stay words, as in "two or three more".
-- "The time now is seven thirty" becomes 7:30.
-- This works for English.
+- While Rush thinks, a glass drop hangs at the top of the screen. Click it to see your question or to stop him.
+- When the answer comes, the drop spreads into a tile that grows as he writes, and it flows back when you close it.
+- On a Mac it hangs just below the menu bar.
+- The eight big themes keep their box as it was.

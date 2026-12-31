@@ -64,7 +64,7 @@ the control panel, the see-through effect over the whole screen and Rush. Asking
 | **Yin and yang** | The turning sign | Black and white streams, and the eight signs | A great turning sign, or a spiral of ink | Two breaths that meet in a deep drum |
 
 If you like it simple, there are six **calm** themes. A small shape without words shows that it listens, the answer box is a
-plain one that opens in one piece, the sounds are soft, and instead of an effect over the whole screen, the lower half of its edge
+tile of glass at the top of the screen (a drop hangs there while Rush thinks: click it to see your question or to stop him), the sounds are soft, and instead of an effect over the whole screen, the lower half of its edge
 lights up softly while you speak, brighter with your voice. Rush answers, but doesn't show himself.
 
 | Calm theme | Colours | While it listens |
@@ -136,7 +136,7 @@ The control panel changes most of these for you.
 | `prompt_hotkey` | `leftctrl+rightctrl` | Keys for asking the AI; `""` turns it off |
 | `prompt_action` | `answer` | `answer`: show the answer in the box. `type`: rewrite what you said as a prompt and type it |
 | `prompt_model` | `gemma4:e2b-it-qat` | Any Ollama model (`ollama list`). Smaller is faster, bigger is smarter |
-| `answer_box_position` | `center` | Where the answer box opens: `"center"`, or its top-right corner in pixels from the right edge and the top of the screen, e.g. `{"right": 143, "top": 452}` |
+| `answer_box_position` | `center` | Where the answer box opens (not in the calm themes, where it hangs from the top of the screen): `"center"`, or its top-right corner in pixels from the right edge and the top of the screen, e.g. `{"right": 143, "top": 452}` |
 | `answer_instructions` | (built in) | What the AI is told before your question (answer length, style) |
 | `web_pictures` | `false` | `true`: "show me a picture of…" fetches one from the internet |
 | `prompt_instructions` | (built in) | For `type`: how to rewrite what you said |

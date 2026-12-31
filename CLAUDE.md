@@ -29,6 +29,8 @@ README, imported here:
   The six calm themes (`Theme.calm`) have no item, halves, wave or Rush figure: `minimal.py` draws their shape for `MinimalPopup`
   (GTK) and `Minimal` (Qt), they share `assets/sounds/calm`, and `CALM_CSS`/`CALM_STYLE` make the answer box plain. `Theme.light`
   turns light and dark around (`ink()`), but never in the panel.
+  Their answer box is glass (`drop.py`, `CardArt.drop`): a drop at the top edge of the screen while the AI thinks (`hangs()`), then a tile;
+  `_flow` moves it in both apps. On Ubuntu `Brim`, a click-through window, draws the part over the top bar: a window that covers the bar can't take typing.
   `edge.py` (`EdgeArt`, shown by `EdgeLight` in both apps) lights the lower half of the screen's edge while a calm theme listens; three thin
   strips, not a whole window, to stay light. `screen_wave` turns it off too.
   `Theme.dictate` and `Theme.ask` are the colours of the two modes; asking also moves differently (`SwordArt._orbit`, `sparks.rise(inward)`).

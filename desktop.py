@@ -22,7 +22,7 @@ import cairo
 import certifi
 from PySide6.QtCore import QBuffer, QByteArray, QLockFile, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon, QImage,
-                           QImageReader, QLinearGradient, QPainter, QPen, QPixmap)
+                           QImageReader, QLinearGradient, QPainter, QPen, QPixmap, QRegion)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -75,7 +75,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
 # Calm themes: round corners and plain letters
 CALM_STYLE = """
-#box { border-radius: 14px; border-color: #3A3644; }
+#box, #inside { background: transparent; border: none; }  /* drop.py draws the glass */
 #title { font-family: "Ubuntu Sans", "SF Pro Text", "Segoe UI", sans-serif; font-size: 18px; font-weight: 600; }
 #status { font-family: "Ubuntu Sans", "SF Pro Text", "Segoe UI", sans-serif; font-size: 16px; }
 QPushButton, QLineEdit { border-radius: 8px; }
@@ -561,16 +561,25 @@ class AnswerCard(CardArt, Chat, QWidget):
 
     def wear(self, theme):
         """The box in the colours of another theme, also while it is open."""
+        moves = bool(theme.calm) != bool(self.theme.calm)
         self.dress(theme)
+        self.box.setFixedWidth(self.WIDTH)
+        self.timer.setInterval(16 if theme.calm else 25)
+        self.box.clearMask()
         self.art = None if theme.calm else sword_art("violet", self.BLADE, theme)
         if theme.calm:
             self.apart, self.gap = False, 0.0
         self.question.setContentsMargins(0, 3 if theme.calm else 31, 0, 0)
+        self.top_row.setContentsMargins(22 if theme.calm else 56, 0, 14, 0)  # room for the gem
         for w in (self, self.pill):
             w.setStyleSheet(theme.css(STYLE + (CALM_STYLE if theme.calm else "")))
         self.before.surface = QColor(theme.css("#131118"))
-        if self.part:  # the calm themes need less room around the box
+        if self.part:  # the calm themes need other room around the box
             self._fit()
+            if moves:
+                self._place()
+                self.timer.start()
+                QTimer.singleShot(0, self._fit)  # once the words have their new width
         self.over.update()
 
     def showEvent(self, _event):
@@ -665,7 +674,8 @@ class AnswerCard(CardArt, Chat, QWidget):
         column = QVBoxLayout(box)
         column.setContentsMargins(0, 10, 0, 20)
         column.setSpacing(12)
-        column.addLayout(row(self.question, self.mini_btn, self.close_btn, margins=(56, 0, 14, 0)))
+        self.top_row = row(self.question, self.mini_btn, self.close_btn, margins=(56, 0, 14, 0))
+        column.addLayout(self.top_row)
         column.addWidget(self.middle)
         column.addLayout(row(self.back_btn, self.page, self.next_btn, self.reply, margins=(20, 0, 16, 0)))
         column.addLayout(row(self.footer, self.new_btn, self.stop_btn, self.copy_btn))
@@ -675,7 +685,7 @@ class AnswerCard(CardArt, Chat, QWidget):
     def _show_part(self, part):
         """part: waiting, answer or picture"""
         if part != self.part:
-            if self.isVisible():
+            if self.isVisible() and not self.theme.calm:  # its glass has no colour to fade over
                 self.before.keep(self.inside)
             self.was = self.part
         for name, widgets in (("waiting", (self.status, self.hint)), ("answer", (self.view,)),
@@ -694,7 +704,7 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.inside.setGeometry(0, 0, self.WIDTH, self.want_tall)
         if not self.isVisible():
             self.tall = self.want_tall
-        elif (self.tall != self.want_tall or self.before.left) and not self.timer.isActive():
+        elif (self.theme.calm or self.tall != self.want_tall or self.before.left) and not self.timer.isActive():
             self.last_tick = time.time()
             self.timer.start()
         self._lay_out()
@@ -704,15 +714,22 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.middle.setFixedHeight(self.tall)
         height = height_for(self.box.layout(), self.WIDTH)
         self.box.setGeometry(self.PAD + self.SIDE, self.LIFT + self.PAD - 4, self.WIDTH, height)
-        self.setFixedSize(self.WIDTH + 2 * (self.PAD + self.SIDE), height + self.LIFT + 2 * self.PAD)
+        self.setFixedSize(self.WIDTH + 2 * (self.PAD + self.SIDE), height + self.LIFT + 2 * self.PAD + self.BELOW)
         self.over.setGeometry(self.rect())
         self.over.raise_()
         self._take_snapshot()
         self.over.update()
 
+    def _is_picture(self):
+        return not self.drop.spread(self.WIDTH) if self.theme.calm else self.gap >= 0.5
+
     def _take_snapshot(self):
         """In two halves the box is drawn as a picture, and the real one waits out of sight."""
-        split = self.gap >= 0.5
+        split = self._is_picture()
+        if split and self.theme.calm and not self.isHidden() and self.drop.words < 0.01:
+            self.snapshot = None  # a drop: there is nothing to read
+            self.box.setVisible(False)
+            return
         self.box.setVisible(not split)
         if split:
             image = self.box.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
@@ -730,14 +747,14 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.pill.setText(f"{rush.NAME} is thinking\u2026")
         self.expand()
         fresh = self.closing or not self.isVisible()
-        self.apart, self.closing, self.told = not self.theme.calm, False, False
+        self.apart, self.closing, self.told, self.peek = not self.theme.calm, False, False, False
         if self.apart:
             self.gap = max(self.gap, self.SIDE - 6.0 if fresh else 1.0)
         self.thinking(self.gen)
         if fresh:
             self._place()
             self.fade = 0.0
-            self.setWindowOpacity(0)
+            self.setWindowOpacity(float(bool(self.theme.calm)))  # glass flows in instead
             self.show()
         self.last_tick = time.time()
         self.timer.start()
@@ -747,6 +764,10 @@ class AnswerCard(CardArt, Chat, QWidget):
         """In the middle, or where answer_box_position puts its top right corner."""
         screen = QGuiApplication.primaryScreen()
         area, whole = screen.availableGeometry(), screen.geometry()
+        if self.theme.calm:  # at the top of the screen, or below the menu bar of a Mac, whatever the setting says
+            self.max_height = max(160, min(540, area.height() - 16 - 233 - self.BELOW))
+            self.move(area.x() + (area.width() - self.width()) // 2, area.y())
+            return
         if isinstance(self.position, dict):
             left = whole.x() + whole.width() - int(self.position.get("right", 60)) + self.PAD + self.SIDE - self.width()
             top = max(area.y() + self.LIFT, whole.y() + int(self.position.get("top", 140)))
@@ -942,26 +963,65 @@ class AnswerCard(CardArt, Chat, QWidget):
 
     def mousePressEvent(self, event):
         spot = event.position().toPoint()
-        if self.gap >= 0.5:  # the buttons are drawn beside their real places
+        if self.theme.calm and self.hangs():  # a click on the drop shows the question
+            self.peek = True
+            self.timer.start()
+            return
+        if self._is_picture():  # the buttons are drawn beside their real places
             shift = int(self.gap) if spot.x() < self._cut_x() else -int(self.gap)
             inside = spot + QPoint(shift, 0) - self.box.pos()
             for b in (self.close_btn, self.mini_btn, self.stop_btn):
                 if not b.isHidden() and b.rect().translated(b.mapTo(self.box, QPoint(0, 0))).contains(inside):
                     b.click()
                     return
-        if self.windowHandle():
+        if self.windowHandle() and not self.theme.calm:
             self.windowHandle().startSystemMove()
 
     # ----- drawing
 
+    def _flow(self, now, dt):
+        """The calm box: moves the glass. The words are a picture, cut out by the glass, until it has spread."""
+        self.setWindowOpacity(1)
+        gap = self.want_tall - self.tall
+        if gap:
+            self.tall += int(math.copysign(math.ceil(abs(gap) * (1 - 0.84 ** (dt / 0.016))), gap))
+        was = self._is_picture()
+        moving = self.move_drop(dt, self.box.height()) or bool(gap)
+        if gap or was or self._is_picture():
+            self._lay_out()
+        if self._is_picture():
+            self.box.clearMask()
+        else:  # the glass is a little later than the words
+            self.box.setMask(QRegion(0, 0, self.WIDTH, max(1, int(self.drop.tall.x))))
+        self.update()
+        if self._is_picture() or was or self.part == "waiting":
+            self.over.update()
+        self.timer.setInterval(16 if self._is_picture() else 33)  # only its height changes now
+        if self.closing and not moving:
+            self.closing = False
+            self.timer.stop()
+            self.hide()
+        elif not (moving or self.busy or self.closing):
+            self.timer.stop()
+
+    def paintEvent(self, _event):
+        if self.theme.calm:
+            def glass(cr):
+                cr.translate(self.width() / 2, 0)
+                self.drop.paint(cr, self.theme)
+            paint_cairo(self, QPainter(self), glass)
+
     def _tick(self):
         now = time.time()
         dt, self.last_tick = min(0.1, now - self.last_tick), now
+        if self.theme.calm:
+            self._flow(now, min(dt, 0.05))
+            return
         was_split = self.gap >= 0.5
         if self.move_halves(now, dt) and self.isVisible() and not self.failed:
             self.effects.wave(self.x() + self._cut_x(), self.y() + self.height() / 2, "violet")
         self.fade = min(1.0, max(0.0, self.fade + dt * (-1 / 0.26 if self.closing else 1 / 0.4)))
-        if self.closing and not self.theme.calm:
+        if self.closing:
             self.gap = max(self.gap, (self.SIDE - 8) * (1 - self.fade))
         self.setWindowOpacity(ease(self.fade))
         changing = self.tall != self.want_tall or self.before.left > 0
@@ -984,6 +1044,21 @@ class AnswerCard(CardArt, Chat, QWidget):
 
     def paint_all(self, cr):
         x, y, w, h = self.box.x(), self.box.y(), self.box.width(), self.box.height()
+        if self.theme.calm:
+            if not self._is_picture():
+                self._marks(cr, x, y)
+            elif self.snapshot and self.drop.words > 0.01:
+                cr.translate(self.width() / 2, 0)
+                self.drop.outline(cr)
+                cr.clip()
+                cr.translate(-self.width() / 2, 0)
+                cr.push_group()
+                cr.set_source_surface(self.snapshot, x, y)
+                cr.paint()
+                self._marks(cr, x, y)
+                cr.pop_group_to_source()
+                cr.paint_with_alpha(self.drop.words)
+            return
         if self.gap < 0.5:
             self._shadow(cr, x, y, w, h)
             self._marks(cr, x, y)
@@ -999,19 +1074,6 @@ class AnswerCard(CardArt, Chat, QWidget):
         self.paint_halves(cr, cr.pop_group(), self.width(), self.height())
 
     def _shadow(self, cr, x, y, w, h):
-        if self.theme.calm:  # with round corners, like the box
-            cr.save()
-            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
-            cr.rectangle(0, 0, self.width(), self.height())
-            minimal.round_box(cr, x + 0.5, y + 0.5, w - 1, h - 1, 13.5)
-            cr.clip()
-            cr.set_fill_rule(cairo.FILL_RULE_WINDING)
-            for i in range(1, 12):
-                minimal.round_box(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, 14 + i)
-                cr.set_source_rgba(0, 0, 0, 0.022)
-                cr.fill()
-            cr.restore()
-            return
         for i in range(1, 12):
             cr.rectangle(x - i, y - i + 4, w + 2 * i, h + 2 * i)
             cr.rectangle(x + w, y, -w, h)  # not over the box itself
@@ -1022,7 +1084,8 @@ class AnswerCard(CardArt, Chat, QWidget):
         """The gem beside the title, and the three stones while it thinks."""
         t = time.time() - self.t0
         glow = 0.55 + 0.45 * math.sin(t * 3.4) if self.busy else 0.0
-        draw_gem(cr, x + 34, y + (27 if self.theme.calm else 57), 10.5, glow, 15, self.theme)
+        if not self.theme.calm:
+            draw_gem(cr, x + 34, y + 57, 10.5, glow, 15, self.theme)
         left = ease(self.before.left)
         shown = 1 - left if self.part == "waiting" else left if self.was == "waiting" else 0
         if not shown:

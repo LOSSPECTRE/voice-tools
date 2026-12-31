@@ -781,7 +781,7 @@ class Panel(QWidget):
                   self._choice("listening_style", [("sword", "Sign of the theme"), ("pill", "Plain")]))
         self._row(g, "Effect over the whole screen", "Lightning, petals, water, fire\u2026 when the halves meet. Always see-through. The calm themes light up the lower half of the screen's edge while you speak.",
                   self._switch("screen_wave"))
-        self._row(g, "Answer box opens", None, self._choice("answer_box_position", [
+        self._row(g, "Answer box opens", "In the calm themes it always hangs from the top of the screen.", self._choice("answer_box_position", [
             ("center", "In the middle"), (RIGHT_SIDE, "On the right")], lambda _: "My own place"))
         g = self._group(page, "Sound")
         self._row(g, "Loudness", "All the way to the left turns the sounds off.",
@@ -1256,7 +1256,7 @@ class Panel(QWidget):
         card = self.card = self.app.make_card(self.cfg, self._new_effects())
         gen = card.begin("What will my answers look like?")
         words = ("Just like this. The box waits while the AI **thinks**, then the answer appears.\n\n"
-                 "- Drag the top to move the box\n- Press `Esc` or the cross to close it").split(" ")
+                 + ("" if self.theme.calm else "- Drag the top to move the box\n") + "- Press `Esc` or the cross to close it").split(" ")
 
         def write(n=1):
             if self.card is card and card.gen == gen:

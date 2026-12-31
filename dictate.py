@@ -1062,7 +1062,7 @@ CARD_CSS = """
 
 # Calm themes: round corners, plain letters, no glow
 CALM_CSS = """
-#answer-card .card { border-radius: 14px; border-color: #3A3644; box-shadow: 0 4px 13px rgba(0, 0, 0, 0.35); }
+#answer-card .card { background: none; border: none; box-shadow: none; }  /* drop.py draws the glass */
 #answer-card .question {
   font-family: "Ubuntu Sans", "Ubuntu", sans-serif; font-weight: 600; font-size: 13.5pt; letter-spacing: 0; text-shadow: none;
 }
@@ -1071,6 +1071,7 @@ CALM_CSS = """
 }
 #answer-card button, #answer-card entry, #answer-card .picture { border-radius: 8px; }
 #answer-card .pill { border-radius: 24px; border-color: #3A3644; }
+#answer-card undershoot.top, #answer-card undershoot.bottom { background-image: none; }
 """
 
 _card_css = None  # one for all answer boxes
@@ -1241,6 +1242,27 @@ class MarkdownView:
                 self._insert(kind, prefix, body, self.want_gap)
 
 
+class Brim(Gtk.Window):
+    """The top of the glass of a calm answer box, over the bar of the desktop. The box itself can't be there: only a window
+    that never gets the keyboard may cover the bar, and the box has a reply field."""
+
+    def __init__(self, card):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        self.card = card
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self._draw)
+        self.connect("realize", lambda w: w.input_shape_combine_region(cairo.Region()))  # click-through
+
+    def _draw(self, _w, cr):
+        AnswerCard._clear(self, None, cr)
+        cr.translate(self.get_allocated_width() / 2, 0)
+        self.card.drop.paint(cr, self.card.theme)
+        return False
+
+
 class AnswerCard(CardArt, Chat, Gtk.Window):
     """A dark steel box with the sword on its top edge; it shows the AI's answer as it is
     written. It never takes the keyboard focus by itself, so typing carries on where it was."""
@@ -1253,6 +1275,8 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.dress(theme)
         self.model_name = rush.NAME + " \u00b7 " + model.split(":")[0]
         self.position = {"right": 143, "top": 452, **position} if isinstance(position, dict) else None  # None: centre
+        self.bar, self.brim = 0, None  # calm themes: the height of the desktop's top bar, and the glass over it
+        self.connect("destroy", lambda *_: self.brim and self.brim.destroy())
         self.set_name("answer-card")
         self.set_title(rush.NAME)
         self.set_decorated(False)
@@ -1301,6 +1325,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.join_t0 = self.join_from = 0.0  # when and from where they started to come together
         self.hit_at = 0.0     # when they met
         self.last_tick = 0.0
+        self.moved = False    # the glass of a calm box moved a moment ago
         self.home = None      # where the box was before it was minimized
         self.drawing = False
         self.shown = 1.0      # 0..1 while the box fades in or out
@@ -1310,7 +1335,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             log.warning("no sword on the answer box: %s", err)
             self.art = None
         self.content = self._build()
-        self.connect("size-allocate", lambda *_: self._shape())
+        self.connect("size-allocate", self._on_size)
         self.add(self.content)
         self.content.show_all()
         self.hint.hide()
@@ -1353,7 +1378,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         outer.set_margin_start(self.PAD + self.SIDE)
         outer.set_margin_end(self.PAD + self.SIDE)
         outer.set_margin_top(self.LIFT + self.PAD - 4)
-        outer.set_margin_bottom(self.PAD + 4)
+        outer.set_margin_bottom(self.PAD + 4 + self.BELOW)
         self.stack = Gtk.Stack()
         self.stack.set_hhomogeneous(False)
         self.stack.set_vhomogeneous(False)
@@ -1366,9 +1391,9 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         card.set_size_request(self.WIDTH, -1)
 
         header = Gtk.Box(spacing=4)
-        header.set_margin_start(19)
+        header.set_margin_start(16 if self.theme.calm else 19)
         header.set_margin_end(14)
-        header.set_margin_top(10)
+        header.set_margin_top(12 if self.theme.calm else 10)
         self.orb = Gtk.DrawingArea()
         self.orb.set_size_request(30, 30)
         self.orb.set_valign(Gtk.Align.START)
@@ -1385,7 +1410,8 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         self.question.set_margin_start(6)
         self.question.set_margin_end(6)
         self.question.get_style_context().add_class("question")
-        header.pack_start(self.orb, False, False, 0)
+        if not self.theme.calm:
+            header.pack_start(self.orb, False, False, 0)
         header.pack_start(self.question, True, True, 0)
         close = self.close_btn = self._icon_button(
             "window-close-symbolic", "Close (Esc)", lambda *_: self.close_card())
@@ -1556,7 +1582,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         fresh = self.closing or not self.get_visible()
         self.expand()
         self.apart = animations_on() and not self.theme.calm
-        self.told = False
+        self.told = self.peek = False
         if fresh:
             self.gap = self.SIDE - 6.0 if self.apart else 0.0
             self._place()
@@ -1752,6 +1778,9 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             GLib.source_remove(self.fade_id)
             self.fade_id = None
         self.closing = not opening
+        if self.theme.calm:  # the glass flows in and out: see _flow
+            self._animate()
+            return
         start, length = time.time(), 0.4 if opening else 0.26
         begin = self.shown if self.get_visible() else 0.0  # may interrupt the other fade
         if not animations_on():
@@ -1762,7 +1791,7 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             shown = begin + ((1 if opening else 0) - begin) * ease(x)
             slide = round(20 * (1 - shown))  # the margins always add up to the same, so the size stays
             self.shown = shown  # _draw_halves uses it
-            if not opening and animations_on() and not self.theme.calm:
+            if not opening and animations_on():
                 self.gap = max(self.gap, (self.SIDE - 8) * (1 - shown))
                 self._shape()
             self.content.queue_draw()
@@ -1803,9 +1832,18 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             return False
         self.home = self.get_position()
         self.stack.set_visible_child_name("pill")
+        self._margins(12, 0)  # close to the corner
         self._shape()
+        if self.brim:
+            self.brim.hide()
         GLib.timeout_add(40, self._to_corner)
         return False
+
+    def _margins(self, side, below):
+        if self.theme.calm:
+            self.holder.set_margin_start(self.PAD + side)
+            self.holder.set_margin_end(self.PAD + side)
+            self.holder.set_margin_bottom(self.PAD + 4 + below)
 
     def _to_corner(self):
         """Once the window has shrunk: a big one would be kept away from the screen's edge."""
@@ -1816,10 +1854,12 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
 
     def expand(self):
         self.stack.set_visible_child_name("card")
+        self._margins(self.SIDE, self.BELOW)
         self._shape()
         if self.home:
             self.move(*self.home)
             self.home = None
+            self._animate()
         return False
 
     def _copy(self, _button):
@@ -1849,13 +1889,18 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         return True
 
     def _on_drag(self, _w, event):
-        if event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS:
+        if event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS and not self.theme.calm:
             self.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
         return False
 
     def _on_split_click(self, _w, event):
         """While the halves are apart they are drawn beside their real places, so work out
         what was clicked: a button, or the box itself (which drags it)."""
+        if self.theme.calm:  # a click on the drop: show the question
+            if self.hangs() and not self.closing:
+                self.peek = True
+                self._animate()
+            return True
         if not self._is_split():
             return False
         if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS:
@@ -1883,6 +1928,17 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
         mon = display.get_primary_monitor() or display.get_monitor(0)
         screen, area = mon.get_geometry(), mon.get_workarea()
         w = self.get_preferred_size()[1].width
+        if self.theme.calm:  # at the top of the screen, whatever the setting says; _flow fills in the bar above it
+            self.bar, self.home = area.y - screen.y, None
+            self.max_height = max(160, min(540, area.height - 16 - 233 - self.BELOW))
+            self.move(screen.x + (screen.width - w) // 2, area.y)
+            if self.bar and not self.brim:
+                self.brim = Brim(self)
+            if self.brim:
+                self.brim.set_size_request(w, max(1, self.bar))
+                self.brim.resize(w, max(1, self.bar))
+                self.brim.move(screen.x + (screen.width - w) // 2, screen.y)
+            return
         if self.position:
             left = screen.x + screen.width - int(self.position["right"]) + self.PAD + self.SIDE - w
             top = max(area.y + self.LIFT, screen.y + int(self.position["top"]))
@@ -1951,7 +2007,34 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
     def _animate(self):
         if not self.tick_id:
             self.last_tick = time.time()
-            self.tick_id = GLib.timeout_add(25, self._tick)
+            self.tick_id = GLib.timeout_add(*((16, self._flow) if self.theme.calm else (25, self._tick)))
+
+    def _flow(self):
+        """The calm box: moves the glass, and draws only what changes."""
+        now = time.time()
+        dt, self.last_tick = min(0.05, now - self.last_tick), now
+        shown = self.get_visible() and self._shows_box()
+        moving = self.move_drop(dt, self.bar + self.card.get_allocated_height())
+        if self.brim:
+            self.brim.set_visible(shown and self.bar > 0 and self.drop.tall.x > 1.5)
+        if moving or self.moved:
+            self.content.queue_draw()
+            if self.brim:
+                self.brim.queue_draw()
+            self._shape()
+        else:
+            for w in (self.pill_orb, self.dots):
+                w.queue_draw()
+        self.moved = moving  # one more time once it rests
+        if self.closing and not moving:
+            self.closing = False
+            self.hide()
+        if self.get_visible() and (moving or self.moved or self.busy or now - self.done_at < 1.2):
+            return True
+        if self.brim and not self.get_visible():
+            self.brim.hide()
+        self.tick_id = None
+        return False
 
     def _tick(self):
         now = time.time()
@@ -2019,8 +2102,18 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
     def _shows_box(self):
         return self.stack.get_visible_child_name() == "card"  # and not the small button
 
+    def _on_size(self, *_):
+        if self.theme.calm:  # the glass follows the words; not at once, GTK is still busy with the sizes
+            self.moved = True
+            self._animate()
+        else:
+            self._shape()
+
     def _shape(self):
         """Clicks beside the box, or above it next to the sword, go to whatever is behind it."""
+        if self.theme.calm:
+            self._shape_glass()
+            return
         split = self._is_split()
         if self.content.get_above_child() != split:
             self.content.set_above_child(split)
@@ -2031,12 +2124,55 @@ class AnswerCard(CardArt, Chat, Gtk.Window):
             self.shape = area
             self.input_shape_combine_region(cairo.Region(cairo.RectangleInt(*area)))
 
+    def _shape_glass(self):
+        """Clicks beside the glass go to whatever is behind it, and a drop is one big button."""
+        above = not self.drop.spread(self.WIDTH) and self._shows_box()
+        if self.content.get_above_child() != above:
+            self.content.set_above_child(above)
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        if self._shows_box():
+            half = 0 if self.closing else math.ceil(self.drop.belly.x)
+            area = (w // 2 - half, 0, 2 * half, max(0, math.ceil(self.drop.tall.x) - self.bar))
+        else:
+            area = (0, 0, w, h)
+        if area != getattr(self, "shape", None):
+            self.shape = area
+            self.input_shape_combine_region(cairo.Region(cairo.RectangleInt(*area)))
+
     def _cut_x(self):
         """Where the box is cut in two: the same place as its sword."""
         return self.content.get_allocated_width() / 2 + (SwordPopup.CUT - SwordPopup.middle(self.theme)) * self.BLADE
 
+    def _draw_glass(self, cr):
+        if self.drawing or not self._shows_box():
+            return False  # the normal way
+        drop, middle = self.drop, self.content.get_allocated_width() / 2
+        cr.save()
+        cr.translate(middle, -self.bar)
+        drop.paint(cr, self.theme)
+        cr.restore()
+        if drop.words > 0.01:  # the words never stick out of the glass
+            self.drawing = True
+            try:
+                cr.push_group()
+                self.content.draw(cr)
+                words = cr.pop_group()
+            finally:
+                self.drawing = False
+            cr.save()
+            cr.translate(middle, -self.bar)
+            drop.outline(cr)
+            cr.clip()
+            cr.translate(-middle, self.bar)
+            cr.set_source(words)
+            cr.paint_with_alpha(drop.words)
+            cr.restore()
+        return True
+
     def _draw_halves(self, _w, cr):
         """Draws the whole box as one picture, to fade it or to show it in two halves."""
+        if self.theme.calm:
+            return self._draw_glass(cr)
         split = self._is_split()
         if self.drawing or (self.shown >= 1 and not split):
             return False  # the normal way

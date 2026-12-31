@@ -188,10 +188,13 @@ w._preview_answer()
 pump(0.6)
 ok("a calm theme has a small box, and an answer box in one piece",
    isinstance(w.popup, d.MinimalPopup) and w.popup.mode == "listening" and w.card.art is None and not w.card.apart and w.card.gap == 0)
+ok("it is glass: a drop at the top edge of the screen while Rush thinks", w.card.drop.where == "hang" and w.card.get_position()[1] == w.card.bar
+   and (not w.card.bar or w.card.brim.get_visible()))
 light = w.popup.light
 ok("the lower half of the screen's edge lights up", light.on and light.shown > 0 and all(s.get_visible() for s in light.windows)
    and min(y for _x, y, _w, _h in light.strips) * 2 >= max(y + h for _x, y, _w, h in light.strips) - 1)
 pump(4)
+ok("the drop becomes a tile with the answer", w.card.drop.spread(w.card.WIDTH) and not w.card.content.get_above_child())
 ok("and goes out again, with nothing over the rest of the screen", w.card.answer and w.card.gap == 0 and w.effects.window is None
    and not any(s.get_visible() for s in light.windows))
 w._set("screen_wave", False)
@@ -200,6 +203,8 @@ pump(0.2)
 ok("the switch for the screen effect turns it off", not w.popup.light.on)
 w._set("screen_wave", True)
 w.card.close_card()
+pump(1.5)
+ok("and flows back into the edge", not w.card.get_visible() and not (w.card.brim and w.card.brim.get_visible()))
 w._set("panel_text", 1.3)
 ok("and bigger letters", w.text == 1.3)
 w.gallery["teal"].clicked()
